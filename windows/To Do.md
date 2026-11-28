@@ -63,11 +63,11 @@ Legend: `[ ]` open · `[~]` partly done (what is missing is stated) · `[x]` don
 - [ ] Downloads settings
 
 ## privacy
-- [ ] Private tabs (in-memory profile; nothing on disk)
-- [ ] Blocker: cosmetic filtering, My filters with validation, optional lists, per-page dashboard
-- [ ] HTTPS-only and the security indicator; tracking-parameter stripping; DNS-over-HTTPS
-- [ ] Cookies and site data; clear browsing data with time ranges; third-party cookies; site permissions page
-- [ ] Privacy & Security settings
+- [~] Private tabs (in-memory profile; nothing on disk) — Core done and unit-tested: `tab.IsPrivate` (extension property, `using Mosaic.Core.Privacy`), `NewPrivateTab` through `IPrivateChromiumEngine` (WebView2 InPrivate controllers sharing profile "MosaicPrivate"), engine switch to Mozilla refused with a notice (no private Gecko windows, as on macOS), Ctrl+Shift+N inside Gecko forwarded. *Missing:* the winui WebView2 engine implementing `IPrivateChromiumEngine` (`ChromiumPrivacy.PrivateControllerOptions`), then CI (`privacy.newPrivateTab`, `privacy.cookies`)
+- [~] Blocker: cosmetic filtering, My filters with validation, optional lists, per-page dashboard — unit (uBO's real engine on macOS and on the Windows runner); **CI x64: Gecko** hides generic and site-specific decoys in the page, the dashboard names the filter (`GeckoPrivacyIntegrationTests`, run 46137130641). Chromium injection (`ChromiumPrivacy.AttachAsync`) compiled, needs the winui hook to run; settings page and shield flyout compiled, not yet seen on CI
+- [~] HTTPS-only and the security indicator; tracking-parameter stripping; DNS-over-HTTPS — unit (NavigationPolicy, TrackingParameters, DNS prefs/WebView2 feature); **CI x64: Gecko** prefs applied live (`dom.security.https_only_mode`, query stripping list, `network.trr.mode`/`uri`, TRR confirmed; run 46137130641). Chromium rewrite and HTTPS-only page compiled, waiting for the winui hook; Chromium DoH applies at the next start (environment arguments)
+- [~] Cookies and site data; clear browsing data with time ranges; third-party cookies; site permissions page — unit (controller, registry `IBrowsingDataClearing` for library/downloads); **CI x64: Gecko** site data listed and cleared per site, Clear Browsing Data with a range, third-party cookies pref (run 46137130641). Chromium side (`ChromiumPrivacy`: profile `ClearBrowsingDataAsync` with ranges, cookie manager, `Storage.clearDataForOrigin`, `Network.setCookieControls`) waits for the winui hook; site permissions section waits for the engine area's store
+- [~] Privacy & Security settings — page and Clear Browsing Data dialog compiled (registered for `SettingsCategory.Privacy`); not yet seen on Windows
 
 ## passwords
 - [ ] Passwords stored with Windows Credential Manager / DPAPI; reveal behind Windows Hello
