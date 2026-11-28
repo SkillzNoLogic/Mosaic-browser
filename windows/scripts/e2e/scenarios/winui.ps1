@@ -260,3 +260,38 @@ Register-Scenario -Area winui -Name 'navigating again to the page already shown 
         $null = Wait-State "the title reported again after loading the same URL" -TimeoutSeconds 20 -Condition { param($s) Test-TabShows (Get-SelectedTab $s) -Title "Same Page $engine" -Engine $engine }
     }
 }
+
+Register-Scenario -Area winui -Name 'window: maximize, restore, resize to 1024x768; materials' -Todo 'Per-monitor DPI, resize/maximise/minimise, restores size and position, fits 1024x768 and 1366x768' -Body {
+    $null = Require-Field (Get-MosaicState) 'winui' -Owner 'winui'
+    Invoke-Mosaic 'window' 'maximize' | Out-Null
+    $null = Wait-State 'maximized' -TimeoutSeconds 10 -Condition { param($s) [string](Get-Field $s 'winui.state') -match '(?i)maxim' }
+    $null = Save-Screenshot 'window-maximized'
+    Invoke-Mosaic 'window' 'restore' | Out-Null
+    $null = Wait-State 'restored' -TimeoutSeconds 10 -Condition { param($s) [string](Get-Field $s 'winui.state') -notmatch '(?i)maxim|minim' }
+    Invoke-Mosaic 'window' '1024x768' | Out-Null
+    $state = Wait-State 'the window at 1024x768 (in pixels at this scale)' -TimeoutSeconds 10 -Condition { param($s)
+        $scale = [double](Get-Field $s 'winui.scale'); if ($scale -le 0) { $scale = 1 }
+        [math]::Abs([double](Get-Field $s 'winui.bounds.width') - 1024 * $scale) -le 2 -or [math]::Abs([double](Get-Field $s 'winui.bounds.width') - 1024) -le 2 }
+    Write-Step "winui: state $(Get-Field $state 'winui.state'), bounds $((Get-Field $state 'winui.bounds') | ConvertTo-Json -Compress), scale $(Get-Field $state 'winui.scale'), content $((Get-Field $state 'winui.contentArea') | ConvertTo-Json -Compress)"
+    $null = Save-Screenshot 'window-1024x768'
+    foreach ($material in @('mica', 'acrylic', 'solid')) {
+        $m = $material
+        Invoke-Mosaic 'material' $m | Out-Null
+        $state = Wait-State "material $m" -TimeoutSeconds 10 -Condition { param($s) [string](Get-Field $s 'winui.material') -eq $m }
+        Write-Step "$m -> effective $(Get-Field $state 'winui.effectiveMaterial')"
+        $null = Save-Screenshot "material-$m"
+    }
+    Invoke-Mosaic 'material' 'mica' | Out-Null
+}
+
+Register-Scenario -Area winui -Name 'a page cover hides the Gecko page (coverPage)' -Todo 'Gecko embedded as a child window of the WinUI window; hidden whenever Mosaic draws over the page (settings, internal pages, overlays that would be covered)' -Body {
+    $null = Open-TestPage '/page?title=Mosaic%20Covered' -Engine gecko -Title 'Mosaic Covered'
+    $null = Require-Field (Get-MosaicState) 'winui' -Owner 'winui'
+    $null = Wait-State 'Gecko page shown' -Condition { param($s) (Get-Field $s 'winui.geckoShown') -eq $true }
+    Invoke-Mosaic 'coverPage' 'on' | Out-Null
+    $state = Wait-State 'Gecko page hidden under the cover' -TimeoutSeconds 10 -Condition { param($s) (Get-Field $s 'winui.geckoShown') -eq $false }
+    $visible = @(Get-GeckoWindows $state | Where-Object { $_.Visible -and $_.Width -gt 50 })
+    Assert-True ($visible.Count -eq 0) "no visible Gecko window while covered ($(($visible | ForEach-Object { $_.ToString() }) -join '; '))"
+    Invoke-Mosaic 'coverPage' 'off' | Out-Null
+    $null = Wait-State 'Gecko page back' -TimeoutSeconds 10 -Condition { param($s) (Get-Field $s 'winui.geckoShown') -eq $true }
+}

@@ -5,7 +5,8 @@
 
 .DESCRIPTION
     For each area (winui, shell, tabs, library, engine, downloads, privacy, passwords,
-    productivity, platform, canvas, system, gallery, accessibility) a fresh Mosaic is started
+    productivity, platform, canvas, system, gallery, accessibility, then area-suites: the
+    areas' own end-to-end scripts and tests) a fresh Mosaic is started
     with --mosaic-automation on its own MOSAIC_DATA_DIR, the area's scenarios run against a
     local test web server, and Mosaic is quit and checked for left-over processes.
 
@@ -81,7 +82,7 @@ Import-Module (Join-Path $e2eRoot 'lib\Accessibility.psm1') -Force
 . (Join-Path $e2eRoot 'lib\Fixtures.ps1')
 
 $AllAreas = @('winui', 'shell', 'tabs', 'library', 'engine', 'downloads', 'privacy', 'passwords',
-    'productivity', 'platform', 'canvas', 'system', 'gallery', 'accessibility')
+    'productivity', 'platform', 'canvas', 'system', 'gallery', 'accessibility', 'area-suites')
 
 function Resolve-App {
     if ($SelfTest) { return (Join-Path $e2eRoot 'selftest\FakeMosaic.ps1') }

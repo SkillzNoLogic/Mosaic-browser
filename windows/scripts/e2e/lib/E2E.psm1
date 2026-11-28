@@ -335,6 +335,21 @@ function Get-MosaicState {
     $reply = Invoke-Mosaic -Do 'dump' -Quiet -TimeoutSeconds 20
     $state = Get-Field $reply 'state'
     if ($null -eq $state) { throw "Mosaic's reply to 'dump' has no 'state'." }
+    # On macOS the tabs area adds its per-tab fields (pinned, muted, workspace, group, asleep...)
+    # to each entry of "tabs"; on Windows they are in "tabsArea.tabs", same order. Merge them so
+    # scenarios read them the macOS way.
+    $tabs = @(Get-Field $state 'tabs')
+    $extra = @(Get-Field $state 'tabsArea.tabs')
+    if ($extra.Count -eq $tabs.Count) {
+        for ($i = 0; $i -lt $tabs.Count; $i++) {
+            if ($null -eq $tabs[$i] -or $null -eq $extra[$i]) { continue }
+            foreach ($property in $extra[$i].PSObject.Properties) {
+                if ($null -eq $tabs[$i].PSObject.Properties[$property.Name]) {
+                    $tabs[$i] | Add-Member -NotePropertyName $property.Name -NotePropertyValue $property.Value
+                }
+            }
+        }
+    }
     $state
 }
 
@@ -970,10 +985,12 @@ function Register-Scenario {
         [Parameter(Mandatory = $true)] [scriptblock]$Body,
         [string[]]$Tags = @(),
         [string]$Todo = '',
-        [switch]$NoPipe
+        [switch]$NoPipe,
+        # Starts its own Mosaic (an area's own end-to-end script): the runner starts none.
+        [switch]$NoApp
     )
     [void]$script:Scenarios.Add([pscustomobject]@{
-            Area = $Area; Name = $Name; Body = $Body; Tags = $Tags; Todo = $Todo; NoPipe = [bool]$NoPipe
+            Area = $Area; Name = $Name; Body = $Body; Tags = $Tags; Todo = $Todo; NoPipe = ([bool]$NoPipe -or [bool]$NoApp); NoApp = [bool]$NoApp
         })
 }
 
@@ -1097,6 +1114,12 @@ function Invoke-Area {
     Write-Host ''
     Write-Host "=== $Area ($(@($Scenarios).Count) scenario(s)) ==="
     $areaStarted = Get-Date
+    if (@($Scenarios | Where-Object { -not $_.NoApp }).Count -eq 0) {
+        foreach ($scenario in $Scenarios) { $null = Invoke-Scenario $scenario }
+        $events = Join-Path $script:Config.OutputDirectory ("areas\{0}\events.txt" -f (ConvertTo-SafeName $Area))
+        $null = Save-EventLog -Since $areaStarted -Path $events
+        return
+    }
     if ((Get-Date) -lt $script:Config.Deadline) {
         $null = Start-MosaicApp -Name $Area
         if ($script:Session.StartCrashed) {

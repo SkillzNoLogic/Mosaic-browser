@@ -209,6 +209,18 @@ Register-Scenario -Area gallery -Name 'Mosaic''s own pages' -Body {
     Complete-GalleryScenario $statuses 'internal page'
 }
 
+Register-Scenario -Area gallery -Name 'shell area''s own gallery (shellGallery: every preset and settings page)' -Body {
+    $directory = Join-Path (Get-E2EConfig).OutputDirectory 'gallery\shellGallery'
+    New-Item -ItemType Directory -Path $directory -Force | Out-Null
+    $reply = Invoke-Mosaic 'shellGallery' $directory -TimeoutSeconds 300
+    $files = @(Get-Field $reply 'files')
+    Write-Step "shellGallery wrote $($files.Count) file(s)"
+    foreach ($png in @(Get-ChildItem -LiteralPath $directory -Filter '*.png' -Recurse | Sort-Object FullName)) {
+        Add-GalleryItem 'Shell gallery (shellGallery)' $png.BaseName $png.FullName 'captured' ''
+    }
+    Assert-True (@(Get-ChildItem -LiteralPath $directory -Filter '*.png' -Recurse).Count -gt 0) 'shellGallery wrote screenshots'
+}
+
 Register-Scenario -Area gallery -Name '(index) gallery page' -Tags smoke -NoPipe -Body {
     $out = (Get-E2EConfig).OutputDirectory
     $items = @($script:GalleryItems)
