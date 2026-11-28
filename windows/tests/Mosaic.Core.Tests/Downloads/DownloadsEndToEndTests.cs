@@ -7,50 +7,72 @@ using Mosaic.Core.Browser;
 namespace Mosaic.Core.Tests.Downloads;
 
 /// <summary>
-/// Runs only on Windows, against the app built next to the tests, when asked to: on CI for the
-/// downloads branch (<c>GITHUB_REF_NAME=win2/downloads</c>) or with <c>MOSAIC_DOWNLOADS_E2E=1</c>.
-/// <c>MOSAIC_APP_EXE</c> names the executable when it is not under <c>src\Mosaic.App\bin</c>.
+/// Runs on Windows against a published Mosaic.exe: the one <c>MOSAIC_APP_EXE</c> names, or, on CI
+/// for the downloads branch (<c>GITHUB_REF_NAME=win2/downloads</c>) or with
+/// <c>MOSAIC_DOWNLOADS_E2E=1</c>, one this test publishes itself with <c>scripts\build.ps1</c>.
 /// </summary>
 public sealed class DownloadsEndToEndFactAttribute : FactAttribute
 {
-    /// <summary>Off until the WinUI app runs (the winui area's first milestone in win-next).</summary>
-    private const bool RunOnBranchCI = false;
-
     public DownloadsEndToEndFactAttribute()
     {
         if (!OperatingSystem.IsWindows()) Skip = "Drives the Windows app.";
-        else if (Environment.GetEnvironmentVariable("MOSAIC_DOWNLOADS_E2E") != "1" &&
-                 !(RunOnBranchCI && Environment.GetEnvironmentVariable("GITHUB_REF_NAME") == "win2/downloads"))
+        else if (DownloadsEndToEndTests.NamedApp() is null && !DownloadsEndToEndTests.MayPublish())
         {
-            Skip = "Set MOSAIC_DOWNLOADS_E2E=1 to drive the app's downloads end to end.";
+            Skip = "Set MOSAIC_APP_EXE to a published Mosaic.exe (or MOSAIC_DOWNLOADS_E2E=1) to drive the app's downloads.";
         }
-        else if (DownloadsEndToEndTests.FindApp() is null) Skip = "Mosaic.exe was not found (build the app first).";
     }
 }
+
+/// <summary>Tests that start Mosaic itself: one at a time (one automation pipe, one instance).</summary>
+[CollectionDefinition("Mosaic app", DisableParallelization = true)]
+public sealed class MosaicAppCollection;
 
 /// <summary>
 /// Mosaic's downloads end to end on Windows: the real app (WinUI, WebView2, Gecko) through the
 /// automation pipe, downloading from a local throttled server, checked through <c>dump</c>.
 /// </summary>
+[Collection("Mosaic app")]
 public sealed class DownloadsEndToEndTests : IDisposable
 {
     private readonly string root = Directory.CreateTempSubdirectory("mosaic-dl-e2e-").FullName;
     private readonly ThrottledServer server = new();
     private Process? app;
 
-    public static string? FindApp()
+    public static string? NamedApp() =>
+        Environment.GetEnvironmentVariable("MOSAIC_APP_EXE") is { Length: > 0 } named && File.Exists(named) ? Path.GetFullPath(named) : null;
+
+    public static bool MayPublish() =>
+        Environment.GetEnvironmentVariable("MOSAIC_DOWNLOADS_E2E") == "1" ||
+        Environment.GetEnvironmentVariable("GITHUB_REF_NAME") == "win2/downloads";
+
+    /// <summary>MOSAIC_APP_EXE, or the app published now into <c>windows\publish\win-x64</c>.</summary>
+    private static async Task<string> AppAsync()
     {
-        if (Environment.GetEnvironmentVariable("MOSAIC_APP_EXE") is { Length: > 0 } named && File.Exists(named)) return named;
+        if (NamedApp() is { } named) return named;
+        DirectoryInfo? windows = null;
         for (var folder = new DirectoryInfo(AppContext.BaseDirectory); folder is not null; folder = folder.Parent)
         {
-            var bin = Path.Combine(folder.FullName, "src", "Mosaic.App", "bin");
-            if (!Directory.Exists(bin)) continue;
-            return Directory.EnumerateFiles(bin, "Mosaic.exe", SearchOption.AllDirectories)
-                .OrderByDescending(path => path.Contains("Release", StringComparison.OrdinalIgnoreCase))
-                .ThenByDescending(File.GetLastWriteTimeUtc)
-                .FirstOrDefault();
+            if (File.Exists(Path.Combine(folder.FullName, "scripts", "build.ps1"))) { windows = folder; break; }
         }
-        return null;
+        Assert.NotNull(windows);
+        var exe = Path.Combine(windows.FullName, "publish", "win-x64", "Mosaic.exe");
+        var start = new ProcessStartInfo("powershell.exe")
+        {
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            WorkingDirectory = windows.FullName,
+        };
+        foreach (var argument in new[] { "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", Path.Combine(windows.FullName, "scripts", "build.ps1"), "-Runtime", "win-x64", "-SkipTests" })
+        {
+            start.ArgumentList.Add(argument);
+        }
+        using var publish = Process.Start(start)!;
+        var output = publish.StandardOutput.ReadToEndAsync();
+        var errors = publish.StandardError.ReadToEndAsync();
+        await publish.WaitForExitAsync().WaitAsync(TimeSpan.FromMinutes(15));
+        Assert.True(publish.ExitCode == 0 && File.Exists(exe), $"Publishing failed ({publish.ExitCode}):\n{await output}\n{await errors}");
+        return exe;
     }
 
     public void Dispose()
@@ -116,7 +138,7 @@ public sealed class DownloadsEndToEndTests : IDisposable
 
     private async Task StartAppAsync()
     {
-        var exe = FindApp()!;
+        var exe = await AppAsync();
         var start = new ProcessStartInfo(exe) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(exe)! };
         start.ArgumentList.Add(Automation.Flag);
         start.Environment["MOSAIC_DATA_DIR"] = Path.Combine(root, "data");
@@ -164,6 +186,12 @@ public sealed class DownloadsEndToEndTests : IDisposable
         Assert.Equal(3, report["zoneId"]!.GetValue<int>());
         Assert.Contains("HostUrl=" + server.Url("files/report.pdf"), report["markOfTheWeb"]!.GetValue<string>());
         Assert.Equal(200_000, new FileInfo(Path.Combine(folder, "report.pdf")).Length);
+        // Announced: in Mosaic when it is in front, as a Windows notification otherwise.
+        var whole = (await Send("dump"))["state"]!.AsObject();
+        Assert.True(
+            (whole["notice"]?.GetValue<string>() ?? "").Contains("report.pdf") ||
+            state["lastNotification"]!.GetValue<string>().Contains("report.pdf"),
+            "finished download announced: " + whole["notice"] + " / " + state["lastNotification"]);
 
         // Duplicate: the same address again asks first.
         await Ok("navigate", server.Url("files/report.pdf"));
@@ -176,11 +204,16 @@ public sealed class DownloadsEndToEndTests : IDisposable
         await Ok("navigate", server.Url("files/big.bin"));
         state = await Until(d => Item(d, "big.bin")?["receivedBytes"]?.GetValue<long>() > 100_000, "big.bin to make progress");
         Assert.True(state["activeCount"]!.GetValue<int>() >= 1);
+        Assert.True(state["downloadingTabs"]!.GetValue<int>() >= 1, "the tab is kept awake while it downloads");
+        Assert.Equal("normal", state["taskbar"]?["state"]?.GetValue<string>());
         await Ok("downloadPause", "big.bin");
         await Until(d => State(d, "big.bin") == "paused", "big.bin to pause");
         await Ok("downloadResume", "big.bin");
         await Until(d => State(d, "big.bin") == "completed", "big.bin to complete", 90);
         Assert.Equal(3_000_000, new FileInfo(Path.Combine(folder, "big.bin")).Length);
+        state = await Until(d => d["activeCount"]!.GetValue<int>() == 0, "nothing running");
+        Assert.Equal(0, state["downloadingTabs"]!.GetValue<int>());
+        Assert.Null(state["taskbar"]);
 
         // A program: kept, but flagged until acknowledged.
         await Ok("navigate", server.Url("files/setup.exe"));
@@ -213,6 +246,18 @@ public sealed class DownloadsEndToEndTests : IDisposable
         Assert.Equal("gecko", zip["engine"]!.GetValue<string>());
         Assert.Equal(3, zip["zoneId"]!.GetValue<int>());
         Assert.True(state["geckoWatching"]!.GetValue<bool>());
+
+        // Clicking a notification opens mosaic://downloads (an internal page, not an engine's).
+        await Ok("downloadNotificationClick", "report.pdf");
+        var opened = Stopwatch.StartNew();
+        while (true)
+        {
+            var tabs = (await Send("dump"))["state"]!["tabs"]!.AsArray().OfType<JsonObject>().ToList();
+            if (tabs.Any(tab => tab["url"]?.GetValue<string>() == "mosaic://downloads" && tab["selected"]?.GetValue<bool>() == true)) break;
+            Assert.True(opened.Elapsed < TimeSpan.FromSeconds(10), "the Downloads page did not open: " + new JsonArray([.. tabs.Select(t => (JsonNode)t.DeepClone())]).ToJsonString());
+            await Task.Delay(250);
+        }
+        await Ok("downloadsPage");
 
         // Search, the flyout, the page, and the views rendered to PNGs.
         await Ok("downloadsSearch", "report");

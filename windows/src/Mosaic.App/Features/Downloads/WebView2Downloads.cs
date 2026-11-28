@@ -1,6 +1,4 @@
 using System.Runtime.CompilerServices;
-using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Media;
 using Microsoft.Web.WebView2.Core;
 using Mosaic.Core.Downloads;
 using WebView2Control = Microsoft.UI.Xaml.Controls.WebView2;
@@ -13,17 +11,15 @@ namespace Mosaic.App.Features.Downloads;
 /// operation's progress and state.
 /// </summary>
 /// <remarks>
-/// <para>Every <see cref="CoreWebView2"/> must be attached once with <see cref="Attach"/>. The winui
-/// area's Chromium code should call it where it creates a tab's WebView2 (one line); until then
-/// <see cref="AttachAll"/> finds the WebView2 controls in the window's visual tree whenever the
-/// tabs change, so downloads work either way.</para>
+/// <para>Every tab's WebView2 is attached as the tab gets its Chromium browser (see
+/// <c>DownloadsMounts</c>); <see cref="Attach(CoreWebView2)"/> is safe to call more than once.</para>
 /// <para>WebView2 has no API to start a download of a URL (CEF's <c>StartDownload</c>), which
 /// retries and the <c>download</c> automation command need. <see cref="StartDownload"/> navigates
 /// a hidden helper WebView2 (same environment and profile) to the URL: if the server sends a
 /// file, its <c>DownloadStarting</c> reaches the manager as usual; if it turns out to be a page,
 /// the manager downloads it with Gecko instead (<see cref="DownloadManager.ChromiumStartFailed"/>).</para>
 /// </remarks>
-internal sealed class WebView2Downloads(DownloadManager manager, nint window) : IChromiumDownloadService
+internal sealed class WebView2Downloads(DownloadManager manager, nint window, Func<CoreWebView2, Guid?> tabOf) : IChromiumDownloadService
 {
     private static readonly TimeSpan HelperPatience = TimeSpan.FromSeconds(30);
 
@@ -49,18 +45,20 @@ internal sealed class WebView2Downloads(DownloadManager manager, nint window) : 
         core.DownloadStarting += OnDownloadStarting;
     }
 
-    /// <summary>Attaches every WebView2 control under <paramref name="root"/> (now, or once its CoreWebView2 exists).</summary>
-    public void AttachAll(DependencyObject? root)
+    /// <summary>Attaches a tab's WebView2 control, now or once its CoreWebView2 exists.</summary>
+    public void Attach(WebView2Control control)
     {
-        if (root is null) return;
-        if (root is WebView2Control control)
+        if (control.CoreWebView2 is { } core)
         {
-            if (control.CoreWebView2 is { } core) Attach(core);
-            else control.CoreWebView2Initialized += (sender, _) => { if (sender.CoreWebView2 is { } ready) Attach(ready); };
+            Attach(core);
             return;
         }
-        var count = VisualTreeHelper.GetChildrenCount(root);
-        for (var index = 0; index < count; index++) AttachAll(VisualTreeHelper.GetChild(root, index));
+        void Initialized(WebView2Control sender, Microsoft.UI.Xaml.Controls.CoreWebView2InitializedEventArgs args)
+        {
+            sender.CoreWebView2Initialized -= Initialized;
+            if (args.Exception is null && sender.CoreWebView2 is { } ready) Attach(ready);
+        }
+        control.CoreWebView2Initialized += Initialized;
     }
 
     private async void OnDownloadStarting(CoreWebView2 sender, CoreWebView2DownloadStartingEventArgs args)
@@ -81,7 +79,8 @@ internal sealed class WebView2Downloads(DownloadManager manager, nint window) : 
                 requested = job.Url;
                 job.Outcome.TrySetResult(true);
             }
-            var path = await manager.ChromiumStartingAsync(download, suggested, fromHelper ? null : sender.Source, requested);
+            var path = await manager.ChromiumStartingAsync(
+                download, suggested, fromHelper ? null : sender.Source, requested, fromHelper ? null : tabOf(sender));
             if (path is null)
             {
                 args.Cancel = true;

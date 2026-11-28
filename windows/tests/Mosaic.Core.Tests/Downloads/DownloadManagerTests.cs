@@ -246,6 +246,24 @@ public class DownloadManagerChromiumTests
     });
 
     [Fact]
+    public void KeepsTheSourceTabAwakeWhileItDownloads() => TestLoop.Run(async () =>
+    {
+        using var f = new DownloadsFixture();
+        var reports = new List<(bool, Guid)>();
+        f.Manager.SetTabDownloading = (active, tab) => reports.Add((active, tab));
+        var tab = Guid.NewGuid();
+        var download = new FakeChromiumDownload("https://x.org/a.bin", "");
+        download.ResultFilePath = (await f.Manager.ChromiumStartingAsync(download, null, "https://x.org/", tabId: tab))!;
+        Assert.Equal([(true, tab)], reports);
+        download.ReceivedBytes = 10;
+        f.Manager.ChromiumUpdated(download);
+        Assert.Single(reports);
+        f.Complete(download);
+        Assert.Equal([(true, tab), (false, tab)], reports);
+        Assert.Empty(f.Manager.DownloadingTabs);
+    });
+
+    [Fact]
     public void RecognisesARetryThatWasRedirected() => TestLoop.Run(async () =>
     {
         using var f = new DownloadsFixture();
@@ -445,9 +463,15 @@ public class DownloadManagerGeckoTests
         using var f = new DownloadsFixture();
         await f.Gecko.StartAsync();
         var path = Path.Combine(f.Folder, "a.zip");
-        f.Manager.ReconcileGecko(DownloadsFixture.GeckoSnapshot(1, DownloadsFixture.GeckoItem(3, "https://x.org/a.zip", path)));
+        var tab = Guid.NewGuid();
+        f.Manager.GeckoTab = geckoTab => geckoTab == 12 ? tab : null;
+        var item = DownloadsFixture.GeckoItem(3, "https://x.org/a.zip", path);
+        item["tabId"] = 12;
+        f.Manager.ReconcileGecko(DownloadsFixture.GeckoSnapshot(1, item));
         await TestLoop.Settle();
         var record = f.Only;
+        Assert.Equal(tab, record.SourceTabId);
+        Assert.Equal([tab], f.Manager.DownloadingTabs);
         Assert.Equal(DownloadEngine.Gecko, record.Engine);
         Assert.Equal(10, record.ReceivedBytes);
         Assert.Equal(1000, record.Speed);

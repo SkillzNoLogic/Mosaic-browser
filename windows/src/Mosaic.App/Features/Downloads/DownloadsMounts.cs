@@ -1,6 +1,6 @@
-using System.Collections.Specialized;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices.WindowsRuntime;
+using System.Text.Json.Nodes;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -9,6 +9,8 @@ using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Microsoft.Web.WebView2.Core;
+using Mosaic.App.Chromium;
+using Mosaic.Core.WindowsIntegration;
 using Mosaic.Core.Browser;
 using Mosaic.Core.Downloads;
 using Mosaic.Core.Shell;
@@ -55,8 +57,12 @@ internal static class DownloadsMounts
         AutomationRegistry.RegisterState("downloads", model =>
         {
             var state = DownloadsAutomation.State(model.Downloads);
-            state["taskbar"] = DownloadSystemHooks.TaskbarStatus;
-            state["notificationStatus"] = DownloadSystemHooks.NotificationStatus;
+            state["notificationStatus"] = UserNotifications.Status;
+            state["taskbar"] = TaskbarProgress.State()["sources"]?[DownloadSystemHooks.Area]?.DeepClone();
+            state["notifications"] = new JsonArray([.. (UserNotifications.State()["recent"] as JsonArray ?? [])
+                .OfType<JsonObject>()
+                .Where(entry => entry["area"]?.GetValue<string>() == DownloadSystemHooks.Area)
+                .Select(entry => (JsonNode)entry.DeepClone())]);
             state["chromiumHooked"] = chromium is not null;
             state["knownDownloadsFolder"] = NativeMethods.KnownDownloadsFolder() ?? "";
             return state;
@@ -64,8 +70,8 @@ internal static class DownloadsMounts
     }
 
     /// <summary>
-    /// For the winui area's Chromium code: send this WebView2's downloads to Mosaic. Call it once
-    /// per CoreWebView2, right after it is created (until then they are found in the visual tree).
+    /// For the winui area's Chromium code: send this WebView2's downloads to Mosaic (tabs' WebView2s
+    /// are attached here already; this is for any other CoreWebView2). Safe to call more than once.
     /// </summary>
     public static void AttachChromium(CoreWebView2 core) => chromium?.Attach(core);
 
@@ -75,15 +81,15 @@ internal static class DownloadsMounts
         WindowHandle = WinRT.Interop.WindowNative.GetWindowHandle(mainWindow);
         var dispatcher = DispatcherQueue.GetForCurrentThread();
         var downloads = model.Downloads;
-        downloads.Shell = new WindowsDownloadShell(WindowHandle, IsScripted, dispatcher);
+        downloads.Shell = new WindowsDownloadShell(WindowHandle, IsScripted);
         var fdm = new FreeDownloadManager { AllowForeground = () => NativeMethods.AllowSetForegroundWindow(NativeMethods.ASFW_ANY) };
         downloads.Fdm = fdm;
         // The registry look-up stays off the UI thread; the settings page refreshes it when shown.
         _ = Task.Run(fdm.Refresh);
 
-        chromium = new WebView2Downloads(downloads, WindowHandle);
+        chromium = new WebView2Downloads(downloads, WindowHandle, core => TabOf(model, core));
         downloads.Chromium = chromium;
-        WatchForWebViews(model, mainWindow, dispatcher);
+        WatchForWebViews(model);
 
         // Ctrl+J: the Downloads page (inside Gecko pages the agent forwards it as showDownloads).
         if (mainWindow.Content is UIElement content)
@@ -97,11 +103,16 @@ internal static class DownloadsMounts
             content.KeyboardAccelerators.Add(accelerator);
         }
 
-        DownloadSystemHooks.NotificationClicked += _ => dispatcher.TryEnqueue(() =>
+        // A click on a "Download finished" notification (the system area marshals it to this thread).
+        UserNotifications.Activated += activation =>
         {
-            mainWindow.Activate();
-            downloads.OpenDownloadsPage();
-        });
+            if (activation.Area != DownloadSystemHooks.Area) return;
+            dispatcher.TryEnqueue(() =>
+            {
+                mainWindow.Activate();
+                downloads.OpenDownloadsPage();
+            });
+        };
 
         mainWindow.Closed += (_, _) =>
         {
@@ -111,38 +122,34 @@ internal static class DownloadsMounts
         };
     }
 
-    /// <summary>
-    /// Finds the WebView2 controls of Chromium tabs whenever tabs change, until the winui area
-    /// calls <see cref="AttachChromium"/> itself. Batched: one look per burst of changes.
-    /// </summary>
-    private static void WatchForWebViews(BrowserModel model, Window mainWindow, DispatcherQueue dispatcher)
+    /// <summary>Attaches each Chromium tab's WebView2 as the tab gets one.</summary>
+    private static void WatchForWebViews(BrowserModel model)
     {
-        var queued = false;
-        void Scan()
+        void AttachTab(BrowserTab tab)
         {
-            if (queued) return;
-            queued = true;
-            dispatcher.TryEnqueue(DispatcherQueuePriority.Low, () =>
-            {
-                queued = false;
-                chromium?.AttachAll(mainWindow.Content);
-            });
+            if (tab.Chromium is WebView2Browser browser) chromium?.Attach(browser.View);
         }
-        void Watch(BrowserTab tab) => tab.PropertyChanged += (_, args) =>
+        void Watch(BrowserTab tab)
         {
-            if (args.PropertyName == nameof(BrowserTab.Chromium)) Scan();
-        };
+            AttachTab(tab);
+            tab.PropertyChanged += (_, args) =>
+            {
+                if (args.PropertyName == nameof(BrowserTab.Chromium)) AttachTab(tab);
+            };
+        }
         foreach (var tab in model.Tabs) Watch(tab);
         model.Tabs.CollectionChanged += (_, args) =>
         {
-            if (args.Action == NotifyCollectionChangedAction.Add && args.NewItems is { } added)
+            if (args.NewItems is { } added)
             {
                 foreach (var tab in added.OfType<BrowserTab>()) Watch(tab);
             }
-            Scan();
         };
-        Scan();
     }
+
+    /// <summary>The tab whose page is <paramref name="core"/>.</summary>
+    private static Guid? TabOf(BrowserModel model, CoreWebView2 core) =>
+        model.Tabs.FirstOrDefault(tab => tab.Chromium is WebView2Browser browser && ReferenceEquals(browser.View.CoreWebView2, core))?.Id;
 
     /// <summary>Opens Settings › Downloads through the shell's <c>openSettings</c> command.</summary>
     public static async Task OpenSettingsAsync(BrowserModel model)
@@ -157,6 +164,23 @@ internal static class DownloadsMounts
 
     private static async Task<AutomationReply?> HandleAppCommandAsync(BrowserModel model, string command, string value, string? output)
     {
+        if (command == "downloadNotificationClick")
+        {
+            // As if the "Download finished" notification for item <value> (index or file name) was clicked.
+            var items = model.Downloads.Items;
+            var record = int.TryParse(value, out var index) && index >= 0 && index < items.Count
+                ? items[index]
+                : items.FirstOrDefault(item => item.FileName == value);
+            if (record is null) return AutomationRegistry.Error($"No download \"{value}\".");
+            UserNotifications.Deliver(new NotificationActivation(
+                new Dictionary<string, string>
+                {
+                    [UserNotifications.AreaArgument] = DownloadSystemHooks.Area,
+                    [DownloadSystemHooks.DownloadArgument] = record.Id.ToString(),
+                },
+                new Dictionary<string, string>()));
+            return AutomationRegistry.Ok();
+        }
         if (command != "downloadsSnapshot") return null;
         if (window?.Content?.XamlRoot is not { } root) return AutomationRegistry.Error("The window is not ready.");
         if (value.Length == 0) return AutomationRegistry.Error("downloadsSnapshot needs a path.");

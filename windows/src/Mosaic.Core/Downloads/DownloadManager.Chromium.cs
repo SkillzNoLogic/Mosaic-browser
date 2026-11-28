@@ -23,8 +23,9 @@ public sealed partial class DownloadManager
     /// <param name="pageUrl">The page it was started from, if known.</param>
     /// <param name="requestedUrl">The URL Mosaic asked Chromium to fetch (<see cref="StartInChromium"/>),
     /// when this download is the answer; it may differ from the download's URL after redirects.</param>
+    /// <param name="tabId">The tab (<c>BrowserTab.Id</c>) whose page started it, if any.</param>
     public async Task<string?> ChromiumStartingAsync(
-        IChromiumDownload download, string? suggestedName, string? pageUrl, string? requestedUrl = null)
+        IChromiumDownload download, string? suggestedName, string? pageUrl, string? requestedUrl = null, Guid? tabId = null)
     {
         var suggested = !string.IsNullOrWhiteSpace(suggestedName) ? suggestedName : DownloadFileName.Suggested(download.Url);
         var fileName = DownloadFileName.Sanitize(suggested);
@@ -53,6 +54,7 @@ public sealed partial class DownloadManager
             {
                 Url = download.Url,
                 OriginalUrl = original,
+                SourceTabId = tabId,
                 Referrer = string.IsNullOrEmpty(pageUrl) || pageUrl == "about:blank" ? null : pageUrl,
                 FileName = fileName,
                 SuggestedName = suggested,

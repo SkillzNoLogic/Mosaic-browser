@@ -84,6 +84,15 @@ public sealed partial class DownloadManager : ObservableObject
     public Func<bool>? IsPageShown { get; set; }
     public Func<EngineKind>? CurrentEngine { get; set; }
 
+    /// <summary>Tells the tabs area a tab has (or no longer has) a download running, so it is not put to sleep.</summary>
+    public Action<bool, Guid>? SetTabDownloading { get; set; }
+
+    /// <summary>The <c>BrowserTab.Id</c> of a Gecko tab, by the agent's tab ID.</summary>
+    public Func<int, Guid?>? GeckoTab { get; set; }
+
+    /// <summary>Tabs reported as downloading, with how many downloads each has running.</summary>
+    private readonly Dictionary<Guid, int> downloadingTabs = [];
+
     /// <summary>Every download Mosaic knows about, newest first (the history).</summary>
     public ObservableCollection<DownloadRecord> Items { get; } = [];
 
@@ -205,6 +214,7 @@ public sealed partial class DownloadManager : ObservableObject
 
     private void Publish()
     {
+        TrackDownloadingTabs();
         // Keep the observable list in step with the store, reusing positions where possible.
         var records = store.Records;
         for (var index = 0; index < records.Count; index++)
@@ -236,6 +246,28 @@ public sealed partial class DownloadManager : ObservableObject
         Shell.ShowProgress(ActiveCount, OverallProgress);
         Changed?.Invoke();
     }
+
+    /// <summary>Keeps the tabs area told which tabs have downloads running.</summary>
+    private void TrackDownloadingTabs()
+    {
+        var now = store.Records
+            .Where(record => record.State.IsActive() && record.SourceTabId is not null)
+            .GroupBy(record => record.SourceTabId!.Value)
+            .ToDictionary(group => group.Key, group => group.Count());
+        foreach (var tab in downloadingTabs.Keys.Where(tab => !now.ContainsKey(tab)).ToList())
+        {
+            downloadingTabs.Remove(tab);
+            SetTabDownloading?.Invoke(false, tab);
+        }
+        foreach (var (tab, count) in now)
+        {
+            if (!downloadingTabs.ContainsKey(tab)) SetTabDownloading?.Invoke(true, tab);
+            downloadingTabs[tab] = count;
+        }
+    }
+
+    /// <summary>Tabs with a download running (for <c>dump</c>).</summary>
+    public IReadOnlyCollection<Guid> DownloadingTabs => downloadingTabs.Keys;
 
     private void SaveSoon(bool immediately)
     {

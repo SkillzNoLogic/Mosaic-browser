@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
-using Microsoft.UI.Dispatching;
 using Mosaic.Core.Downloads;
 using Windows.ApplicationModel.DataTransfer;
 
@@ -10,11 +9,8 @@ namespace Mosaic.App.Features.Downloads;
 /// The download manager's view of Windows: opening files with their apps, File Explorer, the
 /// Recycle Bin, the clipboard, "Download finished" notifications and taskbar progress.
 /// </summary>
-/// <remarks>
-/// Notifications and the taskbar go through <see cref="DownloadSystemHooks"/>, the one place to
-/// switch to the system area's <c>Notifications</c> / taskbar helpers once they are in win-next.
-/// </remarks>
-internal sealed class WindowsDownloadShell(nint window, bool isScripted, DispatcherQueue dispatcher) : IDownloadShell
+/// <remarks>Notifications and the taskbar go through the system area (<see cref="DownloadSystemHooks"/>).</remarks>
+internal sealed class WindowsDownloadShell(nint window, bool isScripted) : IDownloadShell
 {
     public bool IsScripted { get; } = isScripted;
 
@@ -54,14 +50,10 @@ internal sealed class WindowsDownloadShell(nint window, bool isScripted, Dispatc
         Clipboard.SetContent(package);
     }
 
-    public void ShowNotification(string title, string body, Guid id)
-    {
-        if (IsScripted) return; // scripted runs record it (dump's lastNotification) and show nothing
-        DownloadSystemHooks.ShowNotification(title, body, id);
-    }
+    // The system area decides how a notification is shown (and records it for scripts).
+    public void ShowNotification(string title, string body, Guid id) => DownloadSystemHooks.ShowNotification(title, body, id);
 
-    public void ShowProgress(int activeCount, double? progress) =>
-        dispatcher.TryEnqueue(() => DownloadSystemHooks.ShowTaskbarProgress(window, activeCount, progress));
+    public void ShowProgress(int activeCount, double? progress) => DownloadSystemHooks.ShowTaskbarProgress(activeCount, progress);
 
     private static void Launch(ProcessStartInfo start) => _ = Task.Run(() =>
     {

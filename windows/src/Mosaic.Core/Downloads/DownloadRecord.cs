@@ -122,6 +122,8 @@ public sealed record DownloadRecord
     public double Speed { get; set; }
     /// <summary>The engine can continue this download from where it stopped.</summary>
     public bool CanResume { get; set; }
+    /// <summary>The tab (<c>BrowserTab.Id</c>) the download started from, while Mosaic knows it.</summary>
+    public Guid? SourceTabId { get; set; }
 
     /// <summary>0…1 when the size is known.</summary>
     public double? FractionCompleted

@@ -212,6 +212,7 @@ public static class DownloadsAutomation
             ["lastOpenRequest"] = downloads.LastOpenRequest ?? "",
             ["lastAutoOpen"] = downloads.LastAutoOpen ?? "",
             ["lastMarkOfTheWeb"] = downloads.LastMarkOfTheWeb ?? "",
+            ["downloadingTabs"] = downloads.DownloadingTabs.Count,
             ["searchText"] = downloads.SearchText,
             ["filteredCount"] = downloads.FilteredItems.Count,
             ["items"] = items,

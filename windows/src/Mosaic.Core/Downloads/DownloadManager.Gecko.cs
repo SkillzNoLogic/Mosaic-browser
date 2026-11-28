@@ -7,7 +7,7 @@ namespace Mosaic.Core.Downloads;
 /// <summary>One download as the Gecko agent's <c>downloadsState</c> describes it.</summary>
 public sealed record GeckoDownload(
     int Id, string Url, string Referrer, string Path, string ContentType, long TotalBytes, long CurrentBytes,
-    double Speed, string State, string Error, bool HasPartialData, bool Restored)
+    double Speed, string State, string Error, bool HasPartialData, bool Restored, int? TabId = null)
 {
     public static GeckoDownload? FromJson(JsonNode? node)
     {
@@ -15,7 +15,8 @@ public sealed record GeckoDownload(
         return new GeckoDownload(
             number, Text(json, "url"), Text(json, "referrer"), Text(json, "path"), Text(json, "contentType"),
             Long(json, "totalBytes", -1), Long(json, "currentBytes", 0), Long(json, "speed", 0), Text(json, "state"),
-            Text(json, "error"), Flag(json, "hasPartialData"), Flag(json, "restored"));
+            Text(json, "error"), Flag(json, "hasPartialData"), Flag(json, "restored"),
+            json["tabId"] is JsonValue tab && tab.TryGetValue(out int tabId) ? tabId : null);
     }
 
     internal static string Text(JsonObject json, string key) =>
@@ -224,6 +225,7 @@ public sealed partial class DownloadManager
             TotalBytes = download.TotalBytes,
             ReceivedBytes = download.CurrentBytes,
             StartedAt = time.GetUtcNow(),
+            SourceTabId = download.TabId is { } tab ? GeckoTab?.Invoke(tab) : null,
         };
         Insert(record);
         var id = record.Id;

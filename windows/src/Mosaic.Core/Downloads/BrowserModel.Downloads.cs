@@ -29,6 +29,8 @@ public sealed partial class BrowserModel
             OpenPage = ShowDownloadsPage,
             IsPageShown = () => SelectedTab?.Url == DownloadsPageUrl,
             CurrentEngine = () => Engine,
+            SetTabDownloading = SetDownloadActive, // tabs: keep the tab awake while it downloads
+            GeckoTab = geckoId => Tabs.FirstOrDefault(tab => tab.GeckoId == geckoId)?.Id,
         };
         _ = manager.LoadAsync();
         return manager;
