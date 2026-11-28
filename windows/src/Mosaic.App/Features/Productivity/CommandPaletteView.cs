@@ -218,6 +218,18 @@ internal sealed class CommandPaletteView : Grid
 
     private void PaletteChanged(object? sender, PropertyChangedEventArgs e)
     {
+        try
+        {
+            OnPaletteChanged(e);
+        }
+        catch (Exception)
+        {
+            // The window is closing.
+        }
+    }
+
+    private void OnPaletteChanged(PropertyChangedEventArgs e)
+    {
         switch (e.PropertyName)
         {
             case nameof(CommandPalette.Results):

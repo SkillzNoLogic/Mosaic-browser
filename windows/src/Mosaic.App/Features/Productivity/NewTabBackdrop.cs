@@ -44,6 +44,18 @@ internal sealed class NewTabBackdrop : Grid
 
     private void Update()
     {
+        try
+        {
+            UpdateCore();
+        }
+        catch (Exception)
+        {
+            // The window is closing.
+        }
+    }
+
+    private void UpdateCore()
+    {
         var workspace = model.SelectedWorkspace.Id.ToString().ToUpperInvariant();
         if (model.Mosaics.Layout.Appearance.NewTabSpec(workspace) is not { } spec)
         {

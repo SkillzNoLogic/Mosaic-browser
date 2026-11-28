@@ -83,11 +83,34 @@ internal sealed class ReaderButton : StackPanel
 
     private void ReaderChanged(BrowserTab? tab)
     {
-        if (tab is null) panel.Update();
+        try
+        {
+            if (tab is null) panel.Update();
+        }
+        catch (Exception)
+        {
+            // The window is closing.
+        }
         if (tab is null || ReferenceEquals(tab, model.SelectedTab)) Update();
     }
 
+    /// <summary>
+    /// Runs on model changes, also while the window closes (the engines shut down first and the
+    /// model announces it): a failure there must not escape into WinUI.
+    /// </summary>
     private void Update()
+    {
+        try
+        {
+            UpdateCore();
+        }
+        catch (Exception)
+        {
+            // The window, or a browser the check asks, is going away.
+        }
+    }
+
+    private void UpdateCore()
     {
         var tab = model.SelectedTab;
         var active = tab is not null && reader.IsActive(tab);

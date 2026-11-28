@@ -115,6 +115,18 @@ internal sealed class SpeedDialView : UserControl
 
     private void Rebuild()
     {
+        try
+        {
+            RebuildCore();
+        }
+        catch (Exception)
+        {
+            // The window is closing.
+        }
+    }
+
+    private void RebuildCore()
+    {
         grid.Children.Clear();
         var (pinned, topSites) = dial.Tiles();
         for (var index = 0; index < pinned.Count; index++) grid.Children.Add(Tile(pinned[index], true, index, pinned.Count));

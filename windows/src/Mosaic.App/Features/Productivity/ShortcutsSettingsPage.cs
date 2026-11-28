@@ -98,6 +98,18 @@ internal sealed class ShortcutsSettingsPage : UserControl
 
     private void Rebuild()
     {
+        try
+        {
+            RebuildCore();
+        }
+        catch (Exception)
+        {
+            // The window is closing.
+        }
+    }
+
+    private void RebuildCore()
+    {
         groups.Children.Clear();
         resetAll.IsEnabled = shortcuts.Bindings.Overrides.Count > 0;
         saveError.Text = shortcuts.SaveError ?? "";

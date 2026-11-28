@@ -302,6 +302,12 @@ public sealed class ProductivityEndToEndTests(ITestOutputHelper output) : IDispo
         await Screenshot("6-reader-chromium");
         await Ok("reader", "off");
         await Until(s => !Flag(ReaderOfSelected(s)["active"]), "the Chromium reader view to close");
+
+        // Quitting with a Chromium page selected (and reader view used) is clean too (qa run 46187155406).
+        try { await Send("quit"); } catch (Exception error) when (error is IOException or TimeoutException) { }
+        Assert.True(app!.WaitForExit(30_000), "Mosaic was still running 30 s after quit");
+        Assert.Equal(0, app.ExitCode);
+        output.WriteLine("ok: quit cleanly after reader view in Chromium (exit code 0)");
     }
 
     [ProductivityAppFact]

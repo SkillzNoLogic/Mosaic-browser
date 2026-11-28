@@ -149,7 +149,15 @@ public sealed class ReaderMode
     {
         if (tab is null || tab.IsStartPage || tab.Failure is not null) return false;
         if (!ProductivityServices.IsWebPage(tab.Url) && !tab.Url.StartsWith(GeckoReaderPrefix, StringComparison.Ordinal)) return false;
-        return tab.Engine == EngineKind.Gecko ? tab.GeckoId is not null : PageScripting.For(tab.Chromium)?.CanRunScripts == true;
+        if (tab.Engine == EngineKind.Gecko) return tab.GeckoId is not null;
+        try
+        {
+            return PageScripting.For(tab.Chromium)?.CanRunScripts == true;
+        }
+        catch (Exception)
+        {
+            return false;  // a browser that is closing
+        }
     }
 
     public void SetActive(bool on, BrowserTab tab)
