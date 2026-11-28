@@ -358,6 +358,61 @@ public sealed class ProductivityEndToEndTests(ITestOutputHelper output) : IDispo
         await Ok("palette", "close");
     }
 
+    // ---- Quitting: which state makes the app crash at quit (0xC000027B in qa's teardown)? ----
+
+    private async Task QuitCleanly(string after)
+    {
+        try { await Send("quit"); } catch (Exception error) when (error is IOException or TimeoutException) { }
+        Assert.True(app!.WaitForExit(30_000), "Mosaic was still running 30 s after quit");
+        output.WriteLine($"exit code after {after}: {app.ExitCode} (0x{app.ExitCode:X8})");
+        Assert.Equal(0, app.ExitCode);
+    }
+
+    [ProductivityAppFact]
+    public async Task QuitsCleanlyWithAChromiumPageSelected()
+    {
+        using var server = new ArticleServer();
+        await StartAppAsync();
+        await Ok("engine", "chromium");
+        await Ok("navigate", server.Url);
+        await Until(s => Selected(s) is { } tab && Text(tab["engine"]) == "chromium" && !Flag(tab["loading"]) && Text(tab["title"]) == "A long article",
+            "the article in Chromium", 120);
+        await Task.Delay(1500);
+        await QuitCleanly("a Chromium page, no reader view");
+    }
+
+    [ProductivityAppFact]
+    public async Task QuitsCleanlyAfterReaderViewInChromium()
+    {
+        using var server = new ArticleServer();
+        await StartAppAsync();
+        await Ok("engine", "chromium");
+        await Ok("navigate", server.Url);
+        await Until(s => Selected(s) is { } tab && Text(tab["engine"]) == "chromium" && !Flag(tab["loading"]) && Text(tab["title"]) == "A long article",
+            "the article in Chromium", 120);
+        await Ok("reader", "on");
+        await Until(s => Flag(ReaderOfSelected(s)["active"]), "the Chromium reader view");
+        await Ok("reader", "off");
+        await Until(s => !Flag(ReaderOfSelected(s)["active"]), "the Chromium reader view to close");
+        await QuitCleanly("reader view in Chromium");
+    }
+
+    [ProductivityAppFact]
+    public async Task QuitsCleanlyAfterReaderViewInGecko()
+    {
+        using var server = new ArticleServer();
+        await StartAppAsync();
+        await Ok("engine", "gecko");
+        await Ok("navigate", server.Url);
+        await Until(s => Selected(s) is { } tab && Text(tab["engine"]) == "gecko" && !Flag(tab["loading"]) && Text(tab["title"]) == "A long article",
+            "the article in Gecko", 120);
+        await Ok("reader", "on");
+        await Until(s => Flag(ReaderOfSelected(s)["active"]), "Gecko's reader view");
+        await Ok("reader", "off");
+        await Until(s => !Flag(ReaderOfSelected(s)["active"]), "Gecko to leave reader view");
+        await QuitCleanly("reader view in Gecko");
+    }
+
     /// <summary>OS-level input (the runner has an interactive desktop).</summary>
     private static class Keys
     {
