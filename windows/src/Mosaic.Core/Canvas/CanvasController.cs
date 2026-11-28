@@ -1,4 +1,4 @@
-using Mosaic.Core.Canvas.Interim;
+using Mosaic.Core.Shell;
 
 // State and actions of the layout canvas, the Gradient Studio and named configurations, ported
 // from macOS (Sources/Mosaic/Features/Canvas/CanvasController.swift) into Core so the WinUI

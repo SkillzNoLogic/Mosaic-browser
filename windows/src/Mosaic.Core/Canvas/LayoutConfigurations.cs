@@ -2,7 +2,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using Mosaic.Core.Canvas.Interim;
+using Mosaic.Core.Shell;
 
 // Named configurations (a layout plus its appearance, saved under a name), their library, and
 // .json export/import with validation, ported from macOS
