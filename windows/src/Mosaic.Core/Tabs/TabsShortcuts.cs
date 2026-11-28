@@ -3,11 +3,13 @@ using Mosaic.Core.Browser;
 namespace Mosaic.Core.Tabs;
 
 /// <summary>
-/// The tabs area's keyboard shortcuts: the macOS ones with Ctrl in place of ⌘ (and Ctrl+Alt in
-/// place of ⌃⌘ for workspaces). Keys are Windows virtual-key codes, like <see cref="Shortcuts"/>,
-/// so the app can call <see cref="Handle"/> for keys pressed in Mosaic's own controls and for
-/// keys WebView2 forwards from a Chromium page. Keys pressed in a Gecko page arrive as agent
-/// events ("tabs.reopenClosed", …) and go to <see cref="BrowserModel.HandleTabsEvent"/>.
+/// The tabs area's default keyboard shortcuts: the macOS ones with Ctrl in place of ⌘ (and
+/// Ctrl+Alt in place of ⌃⌘ for workspaces), as Windows virtual-key codes. The app registers the
+/// same commands and defaults in the productivity area's shortcut table
+/// (<c>Features/Tabs/TabsMounts.cs</c>), which makes them customisable and forwards them from
+/// both engines; this table is the engine-independent reference, used by tests and by any host
+/// without that table. Keys pressed in a Gecko page with no custom binding arrive as agent events
+/// ("tabs.reopenClosed", …) and go to <see cref="BrowserModel.HandleTabsEvent"/>.
 /// </summary>
 public static class TabsShortcuts
 {

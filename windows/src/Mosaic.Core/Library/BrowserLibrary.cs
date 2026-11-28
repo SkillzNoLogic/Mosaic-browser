@@ -663,6 +663,20 @@ public sealed class BrowserLibrary : ObservableObject
         })];
     }
 
+    /// <summary>
+    /// Most visited sites (one per site), best first, from the in-memory history index: instant,
+    /// for Speed Dial. Empty until the library has loaded.
+    /// </summary>
+    public IReadOnlyList<(string Title, string Url)> TopSites(int limit)
+    {
+        EnsureLoaded();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        return [.. historyIndex
+            .Where(entry => seen.Add(LibraryUrl.Host(entry.Url) is { Length: > 0 } host ? host : entry.Url))
+            .Take(limit)
+            .Select(entry => (entry.Title.Length > 0 ? entry.Title : LibraryUrl.Display(entry.Url), entry.Url))];
+    }
+
     /// <summary>Address-bar input → address, honouring search keywords ("w swift" → Wikipedia).</summary>
     public string? Resolve(string input, SearchEngine searchEngine) => SearchShortcuts.Resolve(input, searchEngine, customEngines);
 
@@ -966,7 +980,7 @@ public sealed class BrowserLibrary : ObservableObject
     /// </summary>
     public event Action<string, bool>? BookmarkEditorRequested;
 
-    /// <summary>Asks the UI to open Settings › Search (the shell owns Settings).</summary>
+    /// <summary>Raised after Settings › Search was opened (for anything that wants to follow).</summary>
     public event Action? SearchSettingsRequested;
 
     /// <summary>
@@ -1008,8 +1022,12 @@ public sealed class BrowserLibrary : ObservableObject
         return true;
     }
 
-    /// <summary>Opens Settings › Search through whoever listens (the library's UI mounts).</summary>
-    public void OpenSearchSettings() => SearchSettingsRequested?.Invoke();
+    /// <summary>Opens Settings › Search (inside the window; the shell draws it).</summary>
+    public void OpenSearchSettings()
+    {
+        model.ShowSettings(Shell.SettingsCategory.Search);
+        SearchSettingsRequested?.Invoke();
+    }
 
     /// <summary>
     /// Runs a library command by name: <c>bookmarkPage</c> (Ctrl+D), <c>showHistory</c> (Ctrl+H),

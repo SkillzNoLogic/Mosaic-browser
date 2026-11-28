@@ -270,7 +270,8 @@ public sealed class PasswordManager
         Handle(message, tab);
     }
 
-    public bool IsPrivate(BrowserTab tab) => IsPrivateTab(tab) || SimulatedPrivateTabs.Contains(tab.Id);
+    /// <summary>Private: the privacy area's flag (the model's <c>IsPrivateTab</c>, or <see cref="IsPrivateTab"/>), or a script's stand-in.</summary>
+    public bool IsPrivate(BrowserTab tab) => model.IsPrivateTab(tab) || IsPrivateTab(tab) || SimulatedPrivateTabs.Contains(tab.Id);
 
     private void Handle(PasswordPageMessage message, BrowserTab tab)
     {

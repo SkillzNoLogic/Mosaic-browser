@@ -12,14 +12,15 @@ using Windows.UI;
 namespace Mosaic.App.Features.Tabs;
 
 /// <summary>
-/// The tabs area's overlay over the content area (port of <c>TabsOverlay.swift</c>): the tab
-/// search panel (Ctrl+Shift+A), the "already open in another tab" notice and the crash-recovery
-/// banner. Where it draws nothing it takes no clicks.
+/// The tabs area's overlay (port of <c>TabsOverlay.swift</c>): the tab search panel
+/// (Ctrl+Shift+A), the "already open in another tab" notice and the crash-recovery banner. The
+/// element itself draws nothing and takes no clicks, so it works wherever the shell stacks
+/// overlays; the three surfaces are popups placed over the whole window.
 /// </summary>
 /// <remarks>
-/// Tab search dims the page and takes the keyboard, so it covers the page
-/// (<see cref="FeatureMounts.CoverPage"/>: Gecko's window is hidden meanwhile). The two notices
-/// must not hide the page for the ten seconds they are up, so they are windowed popups
+/// Tab search dims the window (a light-dismiss popup) and takes the keyboard, so it covers the
+/// page (<see cref="FeatureMounts.CoverPage"/>: Gecko's window is hidden meanwhile). The two
+/// notices must not hide the page for the ten seconds they are up, so they are windowed popups
 /// (<see cref="Popup.ShouldConstrainToRootBounds"/> false), which Windows draws above Gecko's
 /// child window.
 /// </remarks>
@@ -28,48 +29,54 @@ public sealed class TabsOverlay : Grid
     private const string SearchCover = "tabs.search";
 
     private readonly BrowserModel model;
-    private readonly Grid dim = new() { Background = new SolidColorBrush(Color.FromArgb(0x24, 0, 0, 0)), Visibility = Visibility.Collapsed };
     private readonly TabSearchPanel search;
+    private readonly Popup searchPopup = new() { IsLightDismissEnabled = true, LightDismissOverlayMode = LightDismissOverlayMode.On };
     private readonly Popup duplicatePopup = new() { ShouldConstrainToRootBounds = false };
     private readonly Popup crashPopup = new() { ShouldConstrainToRootBounds = false };
     private readonly TextBlock duplicateText = new() { TextWrapping = TextWrapping.Wrap, MaxWidth = 380, VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock crashDetail = new() { Foreground = TabsStyle.Secondary, TextWrapping = TextWrapping.Wrap };
     private readonly Button switchButton = new() { Content = "Switch to Tab" };
+    private XamlRoot? root;
     private bool attached;
 
     public TabsOverlay(BrowserModel model)
     {
         this.model = model;
-        HorizontalAlignment = HorizontalAlignment.Stretch;
-        VerticalAlignment = VerticalAlignment.Stretch;
-        // No background: the empty overlay lets clicks through to whatever is below.
-
-        search = new TabSearchPanel(model) { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 24, 0, 0) };
-        AutomationProperties.SetName(dim, "Close tab search");
-        dim.Tapped += (_, e) =>
-        {
-            // Only a tap on the dimmed area itself, not one inside the panel.
-            if (ReferenceEquals(e.OriginalSource, dim)) model.HideTabSearch();
-        };
-        dim.Children.Add(search);
-        Children.Add(dim);
-
+        // No background and no size of its own: clicks go through to whatever is below.
+        search = new TabSearchPanel(model);
+        searchPopup.Child = search;
+        // Light dismiss (a click outside, Escape) closes the search.
+        searchPopup.Closed += (_, _) => model.HideTabSearch();
         duplicatePopup.Child = DuplicateNotice();
         crashPopup.Child = CrashBanner();
 
-        Loaded += (_, _) => Attach();
+        TabsViewState.OverlaysCreated++;
+        Loaded += (_, _) =>
+        {
+            TabsViewState.OverlayLoadedEvents++;
+            Attach();
+        };
         Unloaded += (_, _) => Detach();
-        SizeChanged += (_, _) => PlacePopups();
     }
 
     private void Attach()
     {
         if (attached) return;
+        if (XamlRoot is null)
+        {
+            // Not in a XamlRoot yet (possible inside a collapsed host): try again shortly.
+            DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => { if (IsLoaded) Attach(); });
+            return;
+        }
         attached = true;
+        TabsViewState.Overlays++;
+        root = XamlRoot;
+        root.Changed += RootChanged;
         model.PropertyChanged += ModelChanged;
         model.TabSearchFocusRequested += FocusSearch;
-        duplicatePopup.XamlRoot = XamlRoot;
-        crashPopup.XamlRoot = XamlRoot;
+        searchPopup.XamlRoot = root;
+        duplicatePopup.XamlRoot = root;
+        crashPopup.XamlRoot = root;
         Update();
     }
 
@@ -77,12 +84,17 @@ public sealed class TabsOverlay : Grid
     {
         if (!attached) return;
         attached = false;
+        TabsViewState.Overlays--;
+        if (root is not null) root.Changed -= RootChanged;
         model.PropertyChanged -= ModelChanged;
         model.TabSearchFocusRequested -= FocusSearch;
+        searchPopup.IsOpen = false;
         duplicatePopup.IsOpen = false;
         crashPopup.IsOpen = false;
         FeatureMounts.CoverPage(SearchCover, false);
     }
+
+    private void RootChanged(XamlRoot sender, XamlRootChangedEventArgs args) => PlacePopups();
 
     private void ModelChanged(object? sender, PropertyChangedEventArgs e)
     {
@@ -95,11 +107,22 @@ public sealed class TabsOverlay : Grid
 
     private void Update()
     {
+        try
+        {
+            UpdateCore();
+        }
+        catch (Exception error)
+        {
+            TabsViewState.Fail("overlay", error);
+        }
+    }
+
+    private void UpdateCore()
+    {
+        if (!attached) return;
         var searching = model.IsTabSearchVisible;
-        var wasSearching = dim.Visibility == Visibility.Visible;
-        dim.Visibility = searching ? Visibility.Visible : Visibility.Collapsed;
+        var wasSearching = searchPopup.IsOpen;
         FeatureMounts.CoverPage(SearchCover, searching);
-        if (searching && !wasSearching && model.AllowsFocusChanges) FocusSearch();
 
         if (model.DuplicateOffer is { } offer)
         {
@@ -109,8 +132,13 @@ public sealed class TabsOverlay : Grid
         var count = model.PreviousSessionPageCount;
         crashDetail.Text = $"Restore the {TabsStyle.Plural(count, "tab", "tabs")} from your last session?";
         PlacePopups();
-        duplicatePopup.IsOpen = model.DuplicateOffer is not null && XamlRoot is not null;
-        crashPopup.IsOpen = model.OffersCrashRecovery && XamlRoot is not null;
+        if (searching != wasSearching) searchPopup.IsOpen = searching;
+        duplicatePopup.IsOpen = model.DuplicateOffer is not null;
+        crashPopup.IsOpen = model.OffersCrashRecovery;
+        if (searching && !wasSearching && model.AllowsFocusChanges) FocusSearch();
+        TabsViewState.SearchOpen = searchPopup.IsOpen;
+        TabsViewState.DuplicateNoticeOpen = duplicatePopup.IsOpen;
+        TabsViewState.CrashBannerOpen = crashPopup.IsOpen;
     }
 
     private void FocusSearch()
@@ -118,30 +146,25 @@ public sealed class TabsOverlay : Grid
         if (model.IsTabSearchVisible) DispatcherQueue.TryEnqueue(search.FocusQuery);
     }
 
-    /// <summary>Centres the notices over the overlay's area: the banner near the top, the notice near the bottom.</summary>
+    /// <summary>Centres the surfaces over the window: search and the banner near the top, the notice near the bottom.</summary>
     private void PlacePopups()
     {
-        if (XamlRoot is null || ActualWidth <= 0) return;
-        Point origin;
-        try
-        {
-            origin = TransformToVisual(null).TransformPoint(new Point(0, 0));
-        }
-        catch (ArgumentException)
-        {
-            return;
-        }
-        Place(crashPopup, origin, top: true);
-        Place(duplicatePopup, origin, top: false);
+        if (root is null) return;
+        var width = root.Size.Width;
+        var height = root.Size.Height;
+        if (width <= 0) return;
+        Place(searchPopup, width, height, top: 64);
+        Place(crashPopup, width, height, top: 72);
+        Place(duplicatePopup, width, height, top: null);
     }
 
-    private void Place(Popup popup, Point origin, bool top)
+    private static void Place(Popup popup, double width, double height, double? top)
     {
         if (popup.Child is not FrameworkElement child) return;
-        child.Measure(new Size(Math.Min(560, ActualWidth), double.PositiveInfinity));
+        child.Measure(new Size(Math.Min(560, width), double.PositiveInfinity));
         var size = child.DesiredSize;
-        popup.HorizontalOffset = origin.X + Math.Max(0, (ActualWidth - size.Width) / 2);
-        popup.VerticalOffset = origin.Y + (top ? 16 : Math.Max(0, ActualHeight - size.Height - 48));
+        popup.HorizontalOffset = Math.Max(0, (width - size.Width) / 2);
+        popup.VerticalOffset = top ?? Math.Max(0, height - size.Height - 56);
     }
 
     /// <summary>"“page” is already open in another tab. [Switch to Tab] [×]" (non-blocking; ten seconds).</summary>

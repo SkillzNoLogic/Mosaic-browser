@@ -15,6 +15,12 @@ public class BrowserLibraryTests
         return await model.Library.VisitsAsync();
     }
 
+    /// <summary>The in-memory state follows a stored change a moment later (on the UI loop); waits for it.</summary>
+    private static async Task EventuallyAsync(Func<bool> condition)
+    {
+        for (var attempt = 0; attempt < 500 && !condition(); attempt++) await Task.Delay(10);
+    }
+
     /// <summary>Lets a page's title settle so its visit is committed, and waits for the write.</summary>
     private static async Task SettleAsync(BrowserFixture fixture)
     {
@@ -47,6 +53,7 @@ public class BrowserLibraryTests
         Assert.Equal("https://example.com", visit.Url);
         Assert.Equal("Example Domain", visit.Title);
         Assert.True(visit.Typed);
+        await EventuallyAsync(() => model.Library.HistoryCounts == new HistoryCounts(1, 1));
         Assert.Equal(new HistoryCounts(1, 1), model.Library.HistoryCounts);
     });
 
