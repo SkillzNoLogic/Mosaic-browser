@@ -639,6 +639,10 @@ public class DownloadsAutomationTests
         Assert.True(Directory.Exists(fresh));
         Assert.Equal(fresh, f.Settings.FolderPath);
         Assert.Contains("cannot be used", DownloadsAutomation.Handle(f.Manager, "downloadsFolder", "bad\0name")!.Json);
+        // Under a file: the folder cannot be created on any system.
+        var file = Path.Combine(f.Root, "a-file");
+        File.WriteAllText(file, "x");
+        Assert.Contains("cannot be used", DownloadsAutomation.Handle(f.Manager, "downloadsFolder", Path.Combine(file, "sub"))!.Json);
         f.Settings.FolderPath = f.Folder;
         Assert.Contains("Unknown", DownloadsAutomation.Handle(f.Manager, "downloadsSetting", "bogus=1")!.Json);
         Assert.Null(DownloadsAutomation.Handle(f.Manager, "navigate", "x"));

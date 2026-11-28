@@ -61,6 +61,10 @@ public static class DownloadsAutomation
             case "downloadsFolder":
                 // A folder that does not exist yet is created; one that cannot be is refused.
                 string folder;
+                if (value.Length == 0 || value.IndexOfAny(Path.GetInvalidPathChars()) >= 0)
+                {
+                    return AutomationRegistry.Error($"The download folder \"{value}\" cannot be used: it is not a valid path.");
+                }
                 try
                 {
                     folder = Path.GetFullPath(Environment.ExpandEnvironmentVariables(value));

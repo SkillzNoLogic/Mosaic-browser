@@ -84,6 +84,19 @@ internal sealed class WebView2Downloads(
 
     private async void OnDownloadStarting(CoreWebView2 sender, CoreWebView2DownloadStartingEventArgs args, Guid? tabId, bool fromHelper)
     {
+        // async void, raised by WebView2: nothing may escape, or the app ends.
+        try
+        {
+            await TakeDownloadAsync(sender, args, tabId, fromHelper);
+        }
+        catch (Exception error)
+        {
+            global::System.Diagnostics.Trace.TraceError($"[Downloads] DownloadStarting failed: {error}");
+        }
+    }
+
+    private async Task TakeDownloadAsync(CoreWebView2 sender, CoreWebView2DownloadStartingEventArgs args, Guid? tabId, bool fromHelper)
+    {
         // The same CoreWebView2 can be attached twice: by winui (DownloadsMounts.AttachChromium,
         // no tab known) and by its tab here. The first handler takes the download; a later one
         // only leaves the tab behind for it.
@@ -129,20 +142,27 @@ internal sealed class WebView2Downloads(
             args.ResultFilePath = path;
             operation.BytesReceivedChanged += (_, _) =>
             {
-                manager.ChromiumUpdated(download);
+                Safely(() => manager.ChromiumUpdated(download));
                 WatchForVerdict(download);
             };
-            operation.StateChanged += (_, _) => manager.ChromiumUpdated(download);
+            operation.StateChanged += (_, _) => Safely(() => manager.ChromiumUpdated(download));
             manager.ChromiumUpdated(download);
         }
-        catch (Exception)
+        catch (Exception error)
         {
-            args.Cancel = true;
+            global::System.Diagnostics.Trace.TraceError($"[Downloads] Taking a download failed: {error}");
+            Safely(() => args.Cancel = true);
         }
         finally
         {
-            deferral.Complete();
+            Safely(deferral.Complete);
         }
+    }
+
+    private static void Safely(Action action)
+    {
+        try { action(); }
+        catch (Exception error) { global::System.Diagnostics.Trace.TraceError($"[Downloads] {error.Message}"); }
     }
 
     /// <summary>How long a fully received file may sit unfinished before it counts as held back.</summary>
@@ -155,12 +175,20 @@ internal sealed class WebView2Downloads(
     /// </summary>
     private async void WatchForVerdict(WebView2Download download)
     {
-        if (download.IsWatched || download.TotalBytes <= 0 || download.ReceivedBytes < download.TotalBytes) return;
-        download.IsWatched = true;
-        await Task.Delay(VerdictPatience);
-        if (download.State != ChromiumDownloadState.InProgress || download.ReceivedBytes < download.TotalBytes) return;
-        download.IsHeldBack = true;
-        manager.ChromiumUpdated(download);
+        // async void: nothing may escape (a finished operation's properties can throw once
+        // WebView2 has let it go, which would end the app).
+        try
+        {
+            if (download.IsWatched || download.TotalBytes <= 0 || download.ReceivedBytes < download.TotalBytes) return;
+            download.IsWatched = true;
+            await Task.Delay(VerdictPatience);
+            if (download.State != ChromiumDownloadState.InProgress || download.ReceivedBytes < download.TotalBytes) return;
+            download.IsHeldBack = true;
+            manager.ChromiumUpdated(download);
+        }
+        catch (Exception)
+        {
+        }
     }
 
     // ---- IChromiumDownloadService ----
@@ -215,7 +243,7 @@ internal sealed class WebView2Downloads(
             {
                 // A page that loaded (rather than a file) is not a download. A navigation that turns
                 // into a download completes unsuccessfully, after DownloadStarting has answered.
-                if (args.IsSuccess) helperJob?.Outcome.TrySetResult(false);
+                Safely(() => { if (args.IsSuccess) helperJob?.Outcome.TrySetResult(false); });
             };
             Attach(controller.CoreWebView2, isHelper: true);
             helper = controller;
