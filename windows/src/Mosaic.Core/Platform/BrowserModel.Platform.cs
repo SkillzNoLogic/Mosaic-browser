@@ -272,7 +272,11 @@ public sealed partial class BrowserModel
             return false;
         }
 
-        var address = tab.Url;
+        // A navigation still in flight goes with the tab: the old engine may still report the page
+        // it is leaving, but the address that was asked for is the one to open in the other engine.
+        var pending = tab.IsLoading && requestedLoads.TryGetValue(tab.Id, out var requested) && requested.At == tab.LastLoadRequest
+            ? requested.Url : null;
+        var address = pending ?? tab.Url;
         var original = tab.Engine;
         var since = tab.LastLoadRequest;
         Notice = $"Opening this page in {kind.DisplayName()}…";
@@ -280,8 +284,23 @@ public sealed partial class BrowserModel
         services.Switches.Begin(tab, new EngineSwitchTracker.Pending(kind, address, time.GetUtcNow(), cancellation));
         // The engine for new tabs follows the explicit choice, as before.
         SetEnginePreference(kind, remember: true);
-        _ = RunSwitchAsync(tab, kind, address, original, since, cancellation.Token);
+        _ = RunSwitchAsync(tab, kind, address, original, since, pending is not null, cancellation.Token);
         return true;
+    }
+
+    /// <summary>The address each tab was last asked to load, and when (for switches mid-navigation).</summary>
+    private readonly Dictionary<Guid, (string Url, DateTimeOffset At)> requestedLoads = [];
+
+    /// <summary>Hook from <c>Load</c>.</summary>
+    private void PlatformNoteLoad(BrowserTab tab, string url)
+    {
+        if (requestedLoads.Count > 256)
+        {
+            // Closed tabs leave entries behind; keep the table small.
+            var open = Tabs.Select(candidate => candidate.Id).ToHashSet();
+            foreach (var id in requestedLoads.Keys.Where(id => !open.Contains(id)).ToList()) requestedLoads.Remove(id);
+        }
+        requestedLoads[tab.Id] = (url, tab.LastLoadRequest);
     }
 
     /// <summary>Stops moving <paramref name="tab"/> to the other engine; the page stays where it is.</summary>
@@ -290,8 +309,9 @@ public sealed partial class BrowserModel
     /// <summary>The engine <paramref name="tab"/> is being moved to, if a switch is under way.</summary>
     public EngineKind? EngineSwitchTarget(BrowserTab tab) => platform?.Switches.TargetOf(tab);
 
-    private async Task RunSwitchAsync(BrowserTab tab, EngineKind kind, string address, EngineKind original, DateTimeOffset since, CancellationToken token)
+    private async Task RunSwitchAsync(BrowserTab tab, EngineKind kind, string address, EngineKind original, DateTimeOffset since, bool midNavigation, CancellationToken token)
     {
+        switchesMidNavigation[tab.Id] = midNavigation;
         (SwitchResult Result, string? Reason) outcome;
         try
         {
@@ -303,13 +323,22 @@ public sealed partial class BrowserModel
         {
             outcome = (SwitchResult.Failed, error.Message);
         }
+        switchesMidNavigation.Remove(tab.Id);
         FinishSwitch(tab, kind, original, outcome.Result, outcome.Reason);
     }
 
+    /// <summary>Switches that began while the tab's navigation was still pending (its address may still change underneath).</summary>
+    private readonly Dictionary<Guid, bool> switchesMidNavigation = [];
+
     /// <summary>The tab exists, is in the engine it started in, and has not gone elsewhere meanwhile.</summary>
+    /// <remarks>
+    /// A switch that began mid-navigation does not mind the old engine reporting another address
+    /// (the page it is leaving, a redirect): only a new load the person asked for abandons it.
+    /// </remarks>
     private bool SwitchStillWanted(BrowserTab tab, string address, EngineKind original, DateTimeOffset since, CancellationToken token) =>
         !token.IsCancellationRequested && !isShutDown && Tabs.Contains(tab) && tab.Engine == original
-        && tab.LastLoadRequest == since && SameDocument(tab.Url, address);
+        && tab.LastLoadRequest == since
+        && (SameDocument(tab.Url, address) || switchesMidNavigation.GetValueOrDefault(tab.Id));
 
     internal static bool SameDocument(string left, string right) => left.Split('#', 2)[0] == right.Split('#', 2)[0];
 
@@ -362,7 +391,7 @@ public sealed partial class BrowserModel
                     committedAt ??= time.GetUtcNow();
                     if (!loading || time.GetUtcNow() - committedAt > CommitGrace)
                     {
-                        return await CommitToGeckoAsync(tab, hidden, loading, Text(status["title"]) ?? "");
+                        return await CommitToGeckoAsync(tab, hidden, loading, Text(status["title"]) ?? "", Text(status["url"]) is { Length: > 0 } loaded && loaded != BlankPage ? loaded : address);
                     }
                 }
                 if (time.GetUtcNow() - started > SwitchTimeout)
@@ -384,7 +413,7 @@ public sealed partial class BrowserModel
         }
     }
 
-    private async Task<(SwitchResult, string?)> CommitToGeckoAsync(BrowserTab tab, int id, bool loading, string title)
+    private async Task<(SwitchResult, string?)> CommitToGeckoAsync(BrowserTab tab, int id, bool loading, string title, string url)
     {
         if (ReferenceEquals(tab, selectedTab))
         {
@@ -406,6 +435,7 @@ public sealed partial class BrowserModel
         tab.CanGoBack = false;
         tab.CanGoForward = false;
         tab.BlockedCount = 0;
+        tab.Url = url;
         if (title.Length > 0) tab.Title = title;
         if (ReferenceEquals(tab, selectedTab)) lastLocalSelection = time.GetUtcNow();
         TabChanged(tab);
