@@ -36,10 +36,17 @@ public sealed partial class BrowserModel
         return manager;
     }
 
-    /// <summary>Selects the tab showing the Downloads page, or opens one (Ctrl+J).</summary>
+    /// <summary>Selects the tab showing the Downloads page, or opens it (Ctrl+J), as macOS does.</summary>
     public void ShowDownloadsPage()
     {
-        if (Tabs.FirstOrDefault(tab => tab.Url == DownloadsPageUrl) is { } existing) Select(existing);
-        else NewTab(DownloadsPageUrl);
+        if (Tabs.FirstOrDefault(tab => tab.Url == DownloadsPageUrl) is { } existing)
+        {
+            DismissSettings();
+            Select(existing);
+        }
+        else
+        {
+            OpenInternalPage("downloads");
+        }
     }
 }

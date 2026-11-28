@@ -135,6 +135,28 @@ public sealed class DownloadsEndToEndTests : IDisposable
         }
     }
 
+    /// <summary>Every value under <paramref name="node"/> (at any depth) whose key is <paramref name="key"/>.</summary>
+    private static IEnumerable<JsonNode> Find(JsonNode node, string key)
+    {
+        switch (node)
+        {
+            case JsonObject json:
+                foreach (var (name, value) in json)
+                {
+                    if (value is null) continue;
+                    if (name == key) yield return value;
+                    foreach (var found in Find(value, key)) yield return found;
+                }
+                break;
+            case JsonArray array:
+                foreach (var value in array.OfType<JsonNode>())
+                {
+                    foreach (var found in Find(value, key)) yield return found;
+                }
+                break;
+        }
+    }
+
     private static JsonObject? Item(JsonObject downloads, string fileName) =>
         Items(downloads).FirstOrDefault(item => item["fileName"]?.GetValue<string>() == fileName);
 
@@ -277,6 +299,32 @@ public sealed class DownloadsEndToEndTests : IDisposable
             await Task.Delay(250);
         }
         await Ok("downloadsPage");
+
+        // In the real shell: the toolbar button is mounted (not a placeholder), its flyout opens
+        // over the page (Gecko hidden under it), and window screenshots show all three.
+        var shellShots = WindowsFolder() is { } win && NamedApp() is not null
+            ? Path.Combine(win.FullName, "artifacts", "smoke", "downloads", Environment.GetEnvironmentVariable("PROCESSOR_ARCHITECTURE") ?? "app")
+            : Path.Combine(root, "shots");
+        Directory.CreateDirectory(shellShots);
+        var shell = (await Send("dump"))["state"]!["shell"]!;
+        Assert.True(Find(shell, "rendered").Any(node => node.GetValueKind() == System.Text.Json.JsonValueKind.True), "the composed shell is rendered: " + shell.ToJsonString());
+        Assert.DoesNotContain("downloads", Find(shell, "placeholders").OfType<JsonArray>().SelectMany(array => array).Select(node => node!.GetValue<string>()));
+        await Ok("downloadsPopover", "false");
+        await Ok("screenshot", Path.Combine(shellShots, "window-button.png"));
+        await Ok("downloadsPopover", "true");
+        var flyout = Stopwatch.StartNew();
+        while (!Find((await Send("dump"))["state"]!["shell"]!, "pageCovers").OfType<JsonArray>().SelectMany(array => array)
+                   .Any(node => node!.GetValue<string>() == "downloads.flyout"))
+        {
+            Assert.True(flyout.Elapsed < TimeSpan.FromSeconds(10), "the downloads flyout never opened in the shell");
+            await Task.Delay(250);
+        }
+        await Task.Delay(500);
+        await Ok("screenshot", Path.Combine(shellShots, "window-flyout.png"));
+        await Ok("downloadsPopover", "false");
+        await Ok("downloadsPage");
+        await Task.Delay(1000);
+        await Ok("screenshot", Path.Combine(shellShots, "window-page.png"));
 
         // Search, the flyout, the page, and the views rendered to PNGs.
         await Ok("downloadsSearch", "report");

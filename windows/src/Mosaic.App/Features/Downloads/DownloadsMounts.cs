@@ -147,13 +147,11 @@ internal static class DownloadsMounts
         };
     }
 
-    /// <summary>Opens Settings › Downloads through the shell's <c>openSettings</c> command.</summary>
-    public static async Task OpenSettingsAsync(BrowserModel model)
+    /// <summary>Opens Settings › Downloads (in the main window).</summary>
+    public static Task OpenSettingsAsync(BrowserModel model)
     {
-        foreach (var handler in AutomationRegistry.Handlers.ToList())
-        {
-            if (await handler(model, "openSettings", SettingsCategory.Downloads.Id(), null) is not null) return;
-        }
+        model.ShowSettings(SettingsCategory.Downloads);
+        return Task.CompletedTask;
     }
 
     // ---- App-side automation ----
