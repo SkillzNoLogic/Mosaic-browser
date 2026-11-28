@@ -9,7 +9,7 @@ using Microsoft.UI.Xaml.Shapes;
 using Mosaic.App.Features.System;
 using Mosaic.Core.Browser;
 using Mosaic.Core.Canvas;
-using Mosaic.Core.Canvas.Interim;
+using Mosaic.Core.Shell;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.Foundation;
 using Windows.System;

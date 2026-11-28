@@ -1,5 +1,5 @@
 using System.Text.Json.Nodes;
-using Mosaic.Core.Canvas.Interim;
+using Mosaic.Core.Shell;
 
 // Gradient Studio model, ported from macOS (Sources/MosaicCore/Canvas/Backgrounds.swift): the
 // free-form ("mesh") gradient from Eminence, presets, conversions between kinds and the bounds
@@ -52,6 +52,17 @@ public static class Gradients
         public bool Equals(MosaicLayout? x, MosaicLayout? y) => ReferenceEquals(x, y) || (x is not null && x.ContentEquals(y));
         public int GetHashCode(MosaicLayout obj) => obj.Name.GetHashCode(StringComparison.Ordinal);
     }
+
+    /// <summary>
+    /// What the New Tab page shows (macOS ContentArea): its own background, the window's (for the
+    /// workspace), or null for the plain page colour.
+    /// </summary>
+    public static BackgroundSpec? NewTabSpec(this MosaicAppearance a, string? workspaceId) => a.NewTabBackground.Mode switch
+    {
+        NewTabBackgroundMode.Custom => a.NewTabBackground.Custom,
+        NewTabBackgroundMode.Window => a.BackgroundForWorkspace(workspaceId),
+        _ => null,
+    };
 
     /// <summary>The gradient without its finish (grain, strength, Raw): what a preset match compares.</summary>
     public static bool SameDesign(this GradientSpec a, GradientSpec b)
