@@ -3,7 +3,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Media;
 using Mosaic.Core.Browser;
 using Mosaic.Core.Shell;
-using Mosaic.Core.WindowsIntegration;
+using System.Runtime.InteropServices;
 using Windows.UI;
 using Windows.UI.ViewManagement;
 
@@ -22,7 +22,6 @@ namespace Mosaic.App.Features.Shell;
 public sealed class ShellTheme
 {
     private readonly UISettings ui = new();
-    private readonly AccessibilitySettings accessibility = new();
 
     public SolidColorBrush Accent { get; } = new(Colors.DodgerBlue);
     /// <summary>Accent for text and icons on the chrome (lighter in dark mode, for contrast).</summary>
@@ -75,12 +74,12 @@ public sealed class ShellTheme
 
     public ShellTheme()
     {
-        // The system area's monitor (UISettings / AccessibilitySettings, on the UI thread). Its
-        // events work in an unpackaged app, where AccessibilitySettings.HighContrastChanged
-        // cannot be subscribed to directly ("Element not found").
+        // AccessibilitySettings cannot be used in this unpackaged app (it throws "Element not
+        // found"); UISettings raises ColorValuesChanged for contrast themes and accent changes too.
         try
         {
-            SystemAppearanceMonitor.Changed += _ => SystemSettingsChanged?.Invoke();
+            ui.ColorValuesChanged += (_, _) => SystemSettingsChanged?.Invoke();
+            ui.AdvancedEffectsEnabledChanged += (_, _) => SystemSettingsChanged?.Invoke();
         }
         catch
         {
@@ -93,7 +92,7 @@ public sealed class ShellTheme
     {
         get
         {
-            try { return SystemAppearanceMonitor.Current.TransparencyEnabled && ui.AdvancedEffectsEnabled; } catch { return true; }
+            try { return ui.AdvancedEffectsEnabled; } catch { return true; }
         }
     }
 
@@ -102,7 +101,7 @@ public sealed class ShellTheme
     {
         get
         {
-            try { return ui.AnimationsEnabled; } catch { return SystemAppearanceMonitor.Current.AnimationsEnabled; }
+            try { return ui.AnimationsEnabled; } catch { return true; }
         }
     }
 
@@ -110,8 +109,27 @@ public sealed class ShellTheme
     {
         get
         {
-            try { return accessibility.HighContrast; } catch { return SystemAppearanceMonitor.Current.HighContrast; }
+            try { return HighContrastOn(); } catch { return false; }
         }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct HighContrastInfo
+    {
+        public uint Size;
+        public uint Flags;
+        public nint DefaultScheme;
+    }
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool SystemParametersInfoW(uint action, uint param, ref HighContrastInfo info, uint winIni);
+
+    /// <summary>A contrast theme is on (SPI_GETHIGHCONTRAST, HCF_HIGHCONTRASTON).</summary>
+    private static bool HighContrastOn()
+    {
+        const uint SPI_GETHIGHCONTRAST = 0x0042, HCF_HIGHCONTRASTON = 0x1;
+        var info = new HighContrastInfo { Size = (uint)Marshal.SizeOf<HighContrastInfo>() };
+        return SystemParametersInfoW(SPI_GETHIGHCONTRAST, info.Size, ref info, 0) && (info.Flags & HCF_HIGHCONTRASTON) != 0;
     }
 
     /// <summary>Whether Windows draws Mica here (Windows 11); Windows 10 gets solid surfaces.</summary>
