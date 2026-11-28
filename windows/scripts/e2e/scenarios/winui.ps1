@@ -146,6 +146,8 @@ Register-Scenario -Area winui -Name 'extension: install a local MV3 extension, o
     Start-Sleep -Milliseconds 600
     $null = Save-Screenshot 'extensions'
     Invoke-Mosaic 'showExtensions' 'false' | Out-Null
+    $after = Get-MosaicState
+    if ([string](Get-Field $after 'settingsCategory') -ne '') { Write-Step "note: 'showExtensions false' left Settings open on '$(Get-Field $after 'settingsCategory')'"; Invoke-Mosaic 'closeSettings' -AllowError | Out-Null }
     $tabs = Get-TabCount $state
     Invoke-Mosaic 'extensionPage' "${id}:options" | Out-Null
     $null = Wait-State 'the options page to open in a tab' { param($s) (Get-TabCount $s) -gt $tabs -and (Get-Field (Get-SelectedTab $s) 'title') -eq 'E2E Options' }
@@ -208,6 +210,8 @@ Register-Scenario -Area winui -Name 'screenshot command writes a real image of t
 }
 
 Register-Scenario -Area winui -Name 'Gecko is hidden while Mosaic draws over the page' -Todo 'Gecko embedded as a child window of the WinUI window; hidden whenever Mosaic draws over the page' -Body {
+    # Start from a page with nothing over it (an earlier command may have left Settings open).
+    Invoke-Mosaic 'closeSettings' -AllowError | Out-Null
     $state = Open-TestPage '/page?title=Mosaic%20Cover%20Page' -Engine gecko -Title 'Mosaic Cover Page'
     $state = Wait-State 'Gecko attached' { param($s) (Get-Field $s 'geckoAttached') -eq $true }
     Assert-True (@(Get-GeckoWindows $state | Where-Object { $_.Visible }).Count -gt 0) 'Gecko is visible before settings open'
@@ -292,6 +296,8 @@ Register-Scenario -Area winui -Name 'window: maximize, restore, resize to 1024x7
 }
 
 Register-Scenario -Area winui -Name 'a page cover hides the Gecko page (coverPage)' -Todo 'Gecko embedded as a child window of the WinUI window; hidden whenever Mosaic draws over the page (settings, internal pages, overlays that would be covered)' -Body {
+    # Start from a page with nothing over it (an earlier command may have left Settings open).
+    Invoke-Mosaic 'closeSettings' -AllowError | Out-Null
     $null = Open-TestPage '/page?title=Mosaic%20Covered' -Engine gecko -Title 'Mosaic Covered'
     $null = Require-Field (Get-MosaicState) 'winui' -Owner 'winui'
     $null = Wait-State 'Gecko page shown' -Condition { param($s) (Get-Field $s 'winui.geckoShown') -eq $true }
