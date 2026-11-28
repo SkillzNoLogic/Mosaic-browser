@@ -80,7 +80,8 @@ Register-Scenario -Area engine -Name 'page screenshots: visible area and full pa
         Assert-True ($null -ne $visibleStats) 'the visible-area screenshot is a PNG'
         $full = New-OutputPath "page-full-$engine.png"
         $out = New-OutputPath "page-full-$engine.json"
-        Invoke-Mosaic 'page.screenshot' $full -Out $out -Extra @{ full = 'true' } | Out-Null
+        # The Windows pipe passes only value/out: the full-page form is 'full|<path>' (engine area).
+        Invoke-Mosaic 'page.screenshot' "full|$full" -Out $out | Out-Null
         $result = Wait-OutputFile $out -Json -TimeoutSeconds 30
         $fullStats = Get-ImageStats $full
         Write-Step "visible $($visibleStats.Width)x$($visibleStats.Height), full $($fullStats.Width)x$($fullStats.Height)"
@@ -204,9 +205,9 @@ Register-Scenario -Area engine -Name 'JavaScript dialogs: alert, confirm, prompt
             $null = Get-PageState (Get-MosaicState)
             $state = Wait-State "a $($c.Kind) dialog" -Condition { param($s) @(Get-Field $s 'page.dialogs').Count -gt 0 }
             Assert-Equal $c.Kind (Get-Field $state 'page.dialogs.0.kind') 'dialog kind'
-            $extra = @{}
-            if ($c.ContainsKey('Text')) { $extra['text'] = $c.Text }
-            Invoke-Mosaic 'page.dialog' $c.Answer -Extra $extra | Out-Null
+            # The Windows pipe passes only value/out: a prompt's text goes as 'accept|<text>' (engine area).
+            $answer = if ($c.ContainsKey('Text')) { "$($c.Answer)|$($c.Text)" } else { $c.Answer }
+            Invoke-Mosaic 'page.dialog' $answer | Out-Null
             $null = Wait-Report -Token $token -Key 'dialog' -Value $c.Expect -What "the page to see '$($c.Expect)'"
         }
     }
