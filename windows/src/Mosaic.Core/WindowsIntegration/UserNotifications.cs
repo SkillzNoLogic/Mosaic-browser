@@ -6,11 +6,11 @@ namespace Mosaic.Core.WindowsIntegration;
 public sealed record NotificationButton(string Label, IReadOnlyDictionary<string, string> Arguments);
 
 /// <summary>
-/// A notification to show (Windows app notification / toast).
+/// A notification to show (Windows app notification / toast). <c>Area</c> is the area that posts
+/// it ("downloads", "updates", …); activations carry it back as the <c>area</c> argument.
+/// <see cref="Arguments"/> come back when the body is clicked (e.g. <c>download=&lt;id&gt;</c>);
+/// <see cref="Tag"/> replaces an earlier notification with the same tag and area.
 /// </summary>
-/// <param name="Area">The area that posts it ("downloads", "updates", …); activations carry it back as the <c>area</c> argument.</param>
-/// <param name="Arguments">Returned when the notification body is clicked (e.g. <c>download=&lt;id&gt;</c>).</param>
-/// <param name="Tag">Replaces an earlier notification with the same tag and group (e.g. one per download).</param>
 public sealed record NotificationRequest(string Area, string Title, string Body)
 {
     public IReadOnlyDictionary<string, string> Arguments { get; init; } = new Dictionary<string, string>();
@@ -20,9 +20,11 @@ public sealed record NotificationRequest(string Area, string Title, string Body)
     public bool Silent { get; init; }
 }
 
-/// <summary>What happened to a posted notification.</summary>
-/// <param name="Status">"shown", "recorded" (no presenter: scripted run or unsupported system), "disabled: …" or "failed: …".</param>
-/// <param name="Id">The system's notification id when shown.</param>
+/// <summary>
+/// What happened to a posted notification. <c>Status</c>: "shown", "shown (Windows toast)",
+/// "in-app notice (…)", "recorded" (no presenter), "disabled: …" or "failed: …"; <c>Id</c> is
+/// the system's notification id when Windows App SDK showed it.
+/// </summary>
 public sealed record NotificationResult(bool Shown, string Status, uint? Id = null);
 
 /// <summary>A click on a notification or one of its buttons.</summary>

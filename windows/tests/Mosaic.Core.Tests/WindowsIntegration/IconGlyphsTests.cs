@@ -69,6 +69,42 @@ public class IconGlyphsTests
             Assert.True(IconGlyphs.Contains(name), name);
     }
 
+    /// <summary>Names other Windows areas asked for (productivity, canvas, shell).</summary>
+    [Theory]
+    [InlineData("command")]
+    [InlineData("doc.plaintext")]
+    [InlineData("doc.plaintext.fill")]
+    [InlineData("pin.fill")]
+    [InlineData("arrow.uturn.backward")]
+    [InlineData("square.on.square")]
+    [InlineData("link")]
+    [InlineData("globe")]
+    [InlineData("textformat.size.larger")]
+    [InlineData("textformat.size.smaller")]
+    [InlineData("shield.slash")]
+    [InlineData("circle.lefthalf.filled")]
+    [InlineData("square.grid.3x3.square")]
+    [InlineData("book")]
+    [InlineData("clock")]
+    [InlineData("eyeglasses")]
+    [InlineData("rectangle.split.3x1")]
+    [InlineData("window")]
+    public void NamesOtherAreasUseAreMapped(string name) => Assert.True(IconGlyphs.Contains(name), name);
+
+    /// <summary>Every literal name passed to Icons.Make/MakeSource/Glyph in the Windows app is mapped.</summary>
+    [Fact]
+    public void NamesUsedByTheWindowsAppAreMapped()
+    {
+        var app = FindMacSources() is { } sources ? Path.Combine(Path.GetDirectoryName(sources)!, "windows", "src", "Mosaic.App") : null;
+        if (app is null || !Directory.Exists(app)) return;
+        var pattern = new Regex(@"Icons\.(?:Make|MakeSource|Glyph)\(""([a-z0-9.]+)""");
+        var missing = new SortedSet<string>();
+        foreach (var file in Directory.EnumerateFiles(app, "*.cs", SearchOption.AllDirectories))
+            foreach (Match match in pattern.Matches(File.ReadAllText(file)))
+                if (!IconGlyphs.Contains(match.Groups[1].Value)) missing.Add(match.Groups[1].Value);
+        Assert.Empty(missing);
+    }
+
     [Fact]
     public void CodePointsAreInThePrivateUseArea()
     {
