@@ -28,6 +28,7 @@ public sealed class SystemEndToEndTests(ITestOutputHelper output) : IDisposable
 
     public void Dispose()
     {
+        WriteSummary();
         try
         {
             if (app is { HasExited: false })
@@ -56,12 +57,38 @@ public sealed class SystemEndToEndTests(ITestOutputHelper output) : IDisposable
         return reply.Result ?? throw new IOException("The pipe closed without a reply.");
     }
 
+    private readonly JsonArray log = [];
+
     private JsonObject Do(string command, string value = "")
     {
         var request = new JsonObject { ["do"] = command, ["value"] = value }.ToJsonString();
         var reply = JsonNode.Parse(Send(request, TimeSpan.FromSeconds(30)))!.AsObject();
         output.WriteLine($"{command} {value} → {reply.ToJsonString()}");
+        if (command != "dump") log.Add(new JsonObject { ["do"] = command, ["value"] = value, ["reply"] = reply.DeepClone() });
         return reply;
+    }
+
+    /// <summary>On CI, what was observed goes next to the smoke test's output (uploaded as an artifact), pass or fail.</summary>
+    private void WriteSummary()
+    {
+        if (Environment.GetEnvironmentVariable("GITHUB_WORKSPACE") is not { Length: > 0 } workspace) return;
+        try
+        {
+            var folder = Path.Combine(workspace, "windows", "artifacts", "smoke");
+            Directory.CreateDirectory(folder);
+            var summary = new JsonObject
+            {
+                ["architecture"] = global::System.Runtime.InteropServices.RuntimeInformation.OSArchitecture.ToString(),
+                ["os"] = Environment.OSVersion.VersionString,
+                ["system"] = app is { HasExited: false } ? JsonNode.Parse(Send("{\"do\":\"dump\"}", TimeSpan.FromSeconds(10)))?["state"]?["system"]?.DeepClone() : null,
+                ["commands"] = log.DeepClone(),
+            };
+            File.WriteAllText(Path.Combine(folder, "system-e2e.json"), summary.ToJsonString(new global::System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
+        }
+        catch (Exception error)
+        {
+            output.WriteLine("Could not write the summary: " + error.Message);
+        }
     }
 
     private void Launch()

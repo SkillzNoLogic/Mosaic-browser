@@ -4,10 +4,10 @@ namespace Mosaic.Core.WindowsIntegration;
 
 /// <summary>
 /// The system's appearance settings that Mosaic follows: app mode (light/dark), high contrast,
-/// accent colours, transparency and animation effects, text scaling.
+/// accent colours, transparency and animation effects, text scaling. <c>Accent</c> holds
+/// <c>#RRGGBB</c> colours named "accent", "light1".."light3", "dark1".."dark3";
+/// <c>HighContrastScheme</c> is the active high-contrast theme's name, or null.
 /// </summary>
-/// <param name="Accent">Accent colours as <c>#RRGGBB</c>: "accent", "light1".."light3", "dark1".."dark3".</param>
-/// <param name="HighContrastScheme">The active high-contrast theme's name ("High Contrast Black", "Night sky", …), or null.</param>
 public sealed record SystemAppearance(
     bool Dark,
     bool HighContrast,
