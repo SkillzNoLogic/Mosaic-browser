@@ -237,6 +237,32 @@ try {
         Shot 'appearance-dark-pink'
     }
 
+    Check 'Light/dark switched with Settings open (as on the Mosaics page)' {
+        Send 'openSettings' 'mosaics' | Out-Null
+        Send 'mosaicSet' 'scheme=light' | Out-Null
+        Wait-For 'shell-settings-light' 'light with Settings open' { param($s) (Get-MosaicProperty (Shell $s) 'visibleTheme') -eq 'Light' } | Out-Null
+        Send 'mosaicSet' 'scheme=dark' | Out-Null
+        Wait-For 'shell-settings-dark' 'dark with Settings open' { param($s) (Get-MosaicProperty (Shell $s) 'visibleTheme') -eq 'Dark' } | Out-Null
+        Shot 'settings-mosaics-dark'
+        Send 'closeSettings' | Out-Null
+    }
+
+    Check 'Extensions: showExtensions opens and closes Settings > Extensions' {
+        Send 'showExtensions' 'true' | Out-Null
+        Wait-For 'shell-extensions-open' 'Settings at Extensions' { param($s) (Get-MosaicProperty $s 'settingsCategory') -eq 'extensions' } | Out-Null
+        Send 'showExtensions' 'false' | Out-Null
+        Wait-For 'shell-extensions-closed' 'Settings closed' { param($s) (Get-MosaicProperty $s 'settingsCategory') -eq '' } | Out-Null
+    }
+
+    Check 'Blocker popover from showBlocker' {
+        Send 'mosaic' 'chrome' | Out-Null
+        Send 'showBlocker' 'true' | Out-Null
+        Wait-For 'shell-blocker' 'the blocker popover (page covered)' { param($s) @(Get-MosaicProperty (Shell $s) 'pageCovers') -contains 'shell.blocker' } | Out-Null
+        Shot 'blocker-popover'
+        Send 'showBlocker' 'false' | Out-Null
+        Wait-For 'shell-blocker-closed' 'the popover to close' { param($s) -not (@(Get-MosaicProperty (Shell $s) 'pageCovers') -contains 'shell.blocker') } | Out-Null
+    }
+
     Check 'Layout export and import (macOS format)' {
         $file = Join-Path $OutputDirectory 'edge-layout.json'
         Send 'exportLayout' $file | Out-Null

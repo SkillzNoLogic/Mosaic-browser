@@ -59,6 +59,7 @@ public sealed class ShellRoot : Grid
     private bool rebuildScheduled;
     private string? backdropKind;
     private ShellComponents components;
+    private string? appliedOverrides;
 
     public BrowserModel Model { get; }
     public Window Window { get; }
@@ -147,7 +148,11 @@ public sealed class ShellRoot : Grid
             ScheduleRebuild();
         };
         Theme.SystemSettingsChanged += () => DispatcherQueue.TryEnqueue(ScheduleRebuild);
-        ActualThemeChanged += (_, _) => ScheduleRebuild();
+        // Only "Use Windows setting" follows the system's light/dark.
+        ActualThemeChanged += (_, _) =>
+        {
+            if ((SchemeOverride ?? EffectiveLayout.Appearance.ColorScheme) == ColorSchemePreference.System) ScheduleRebuild();
+        };
         Loaded += (_, _) =>
         {
             ScheduleRebuild();
@@ -204,7 +209,16 @@ public sealed class ShellRoot : Grid
             _ => IsLoaded ? ActualTheme == ElementTheme.Dark : Application.Current.RequestedTheme == ApplicationTheme.Dark,
         };
         Theme.Update(layout, settings, IsDark);
-        Theme.ApplyResourceOverrides(Resources);
+        // The window's own root follows too, so Mica (and anything the window draws) takes the
+        // Mosaic's light/dark rather than the app's.
+        if (Window is MainWindow main && main.Root.RequestedTheme != RequestedTheme) main.Root.RequestedTheme = RequestedTheme;
+        // Re-assigning theme resources makes the whole tree re-resolve them: only when they change.
+        var overrides = $"{Theme.HighContrast}";
+        if (overrides != appliedOverrides)
+        {
+            Theme.ApplyResourceOverrides(Resources);
+            appliedOverrides = overrides;
+        }
         components = new ShellComponents(this);
         addressFields.Clear();
         menuButton = null;
@@ -642,6 +656,10 @@ public sealed class ShellRoot : Grid
         }
         switch (e.PropertyName)
         {
+            case nameof(BrowserModel.SettingsPage) when Model.SettingsPage != SettingsCategory.Extensions && Model.ShowExtensions:
+                Model.ShowExtensions = false;
+                UpdateOverlays();
+                break;
             case nameof(BrowserModel.SettingsQuery) when Model.SettingsPage is not null:
             case nameof(BrowserModel.SettingsPage):
             case nameof(BrowserModel.SelectedTab):
@@ -654,10 +672,19 @@ public sealed class ShellRoot : Grid
             case nameof(BrowserModel.Notice):
                 UpdateNotice();
                 break;
-            case nameof(BrowserModel.ShowExtensions) when Model.ShowExtensions:
-                // The extensions window is gone: Settings › Extensions replaces it (as on macOS).
-                Model.ShowExtensions = false;
-                Model.ShowSettings(SettingsCategory.Extensions);
+            case nameof(BrowserModel.ShowExtensions):
+                // The extensions window is gone: Settings › Extensions stands for it (as on macOS),
+                // and closing one closes the other.
+                if (Model.ShowExtensions && Model.SettingsPage != SettingsCategory.Extensions) Model.ShowSettings(SettingsCategory.Extensions);
+                else if (!Model.ShowExtensions && Model.SettingsPage == SettingsCategory.Extensions) Model.DismissSettings();
+                break;
+            case nameof(BrowserModel.ShowBlocker):
+                // The blocker's popover, from its button (or Ctrl+Shift+B / automation).
+                if (blockerButton is { IsLoaded: true, Flyout: { } flyout } button)
+                {
+                    if (Model.ShowBlocker) flyout.ShowAt(button);
+                    else flyout.Hide();
+                }
                 break;
         }
     }
@@ -843,6 +870,10 @@ public sealed class ShellRoot : Grid
     }
 
     internal void RegisterMenuButton(Button button) => menuButton = button;
+
+    private Button? blockerButton;
+
+    internal void RegisterBlockerButton(Button button) => blockerButton = button;
 
     /// <summary>The title row's controls moved (tabs added or resized): recompute its clickable regions.</summary>
     internal void TitleBarChanged() => titleBar.Schedule();
