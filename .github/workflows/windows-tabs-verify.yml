@@ -1,0 +1,137 @@
+# TEMPORARY (tabs area): runs windows/tests/Mosaic.Core.Tests/Tabs/Scenario/tabs-scenario.ps1
+# against the published app on x64 and ARM64 to verify the tabs items. Deleted before the tabs
+# area's final commit; the qa area can adopt the scenario under scripts/e2e.
+name: Tabs scenario (temporary)
+
+on:
+  push:
+    branches: ['win2/tabs']
+    paths:
+      - 'windows/**'
+      - '.github/workflows/windows-tabs-verify.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: powershell
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+  DOTNET_NOLOGO: '1'
+
+jobs:
+  build:
+    name: Publish win-x64 and win-arm64
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      - uses: actions/cache@v6
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('windows/**/*.csproj', 'windows/Directory.Build.props') }}
+          restore-keys: |
+            nuget-${{ runner.os }}-
+      - run: .\windows\scripts\bootstrap.ps1 -BlockerOnly
+      - run: .\windows\scripts\build.ps1 -Runtime win-x64, win-arm64 -Zip -SkipTests
+      - uses: actions/upload-artifact@v7
+        with:
+          name: tabs-Mosaic-win-x64
+          path: windows/publish/Mosaic-*-win-x64.zip
+          retention-days: 3
+          compression-level: 0
+      - uses: actions/upload-artifact@v7
+        with:
+          name: tabs-Mosaic-win-arm64
+          path: windows/publish/Mosaic-*-win-arm64.zip
+          retention-days: 3
+          compression-level: 0
+
+  scenario:
+    name: Tabs scenario (${{ matrix.arch }})
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            rid: win-x64
+            runner: windows-latest
+          - arch: arm64
+            rid: win-arm64
+            runner: windows-11-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: |
+            windows/scripts
+            windows/tests/Mosaic.Core.Tests/Tabs/Scenario
+      - uses: actions/download-artifact@v8
+        with:
+          name: tabs-Mosaic-${{ matrix.rid }}
+          path: windows/publish
+      - name: Unpack
+        run: |
+          $package = Get-ChildItem -Path windows\publish -Filter 'Mosaic-*-${{ matrix.rid }}.zip' | Select-Object -First 1
+          Expand-Archive -LiteralPath $package.FullName -DestinationPath windows\publish\${{ matrix.rid }} -Force
+      - name: Install the Gecko engine (Firefox ESR)
+        continue-on-error: true
+        run: .\windows\scripts\bootstrap.ps1 -SkipBlocker
+      - name: Make sure the WebView2 runtime is installed
+        run: |
+          $client = '{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
+          $keys = @(
+            "Registry::HKEY_LOCAL_MACHINE\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\$client",
+            "Registry::HKEY_CURRENT_USER\Software\Microsoft\EdgeUpdate\Clients\$client"
+          )
+          function Get-WebView2Version {
+            foreach ($key in $keys) {
+              $entry = Get-ItemProperty -LiteralPath $key -Name pv -ErrorAction SilentlyContinue
+              if ($entry -and $entry.pv -and $entry.pv -ne '0.0.0.0') { return $entry.pv }
+            }
+          }
+          $version = Get-WebView2Version
+          if (-not $version) {
+            Write-Host 'WebView2 runtime not found; installing the Evergreen runtime.'
+            $ProgressPreference = 'SilentlyContinue'
+            $setup = Join-Path $env:RUNNER_TEMP 'MicrosoftEdgeWebview2Setup.exe'
+            Invoke-WebRequest -Uri 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile $setup -UseBasicParsing
+            $signature = Get-AuthenticodeSignature -LiteralPath $setup
+            if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation') {
+              throw "The WebView2 bootstrapper is not validly signed by Microsoft ($($signature.Status))."
+            }
+            $install = Start-Process -FilePath $setup -ArgumentList '/silent', '/install' -Wait -PassThru
+            if ($install.ExitCode -ne 0) { throw "WebView2 setup failed with exit code $($install.ExitCode)." }
+            $version = Get-WebView2Version
+            if (-not $version) { throw 'WebView2 setup finished but the runtime is still not registered.' }
+          }
+          Write-Host "WebView2 runtime $version"
+
+      - name: Tabs scenario
+        run: |
+          .\windows\tests\Mosaic.Core.Tests\Tabs\Scenario\tabs-scenario.ps1 -AppPath windows\publish\${{ matrix.rid }}\Mosaic.exe -OutputDirectory windows\artifacts\tabs -ScriptsDirectory windows\scripts
+          exit $LASTEXITCODE
+      - name: Upload results and screenshots
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: tabs-scenario-${{ matrix.arch }}
+          path: |
+            windows/artifacts/tabs
+            !windows/artifacts/tabs/data/**
+          retention-days: 7

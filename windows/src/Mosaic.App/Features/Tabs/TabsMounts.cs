@@ -30,6 +30,7 @@ internal static class TabsMounts
         FeatureMounts.SettingsPages[SettingsCategory.TabsAndWorkspaces] = model => new TabsSettingsPage(model);
         FeatureMounts.SettingsPages[SettingsCategory.Performance] = model => new PerformanceSettingsPage(model);
         FeatureMounts.Components["workspaces"] = model => new WorkspaceSwitcher(model);
+        FeatureMounts.Components["verticalTabList"] = model => new VerticalTabList(model);
         FeatureMounts.Overlays.Add(("tabs", model => new TabsOverlay(model)));
         FeatureMounts.Startup.Add(("tabs", Start));
     }
@@ -37,6 +38,8 @@ internal static class TabsMounts
     private static void Start(BrowserModel model, Window window)
     {
         TabsAutomation.Register();
+        // Mute and "playing audio" for Chromium tabs, through each tab's WebView2.
+        model.ChromiumAudioProvider = browser => browser is Mosaic.App.Chromium.WebView2Browser webView ? new WebView2Audio(webView.View) : null;
         AutomationRegistry.Register((m, command, value, output) =>
             command == "renderTabsView" ? RenderAsync(m, window, value, output) : Task.FromResult<AutomationReply?>(null));
         AttachShortcuts(model, window);
@@ -81,7 +84,7 @@ internal static class TabsMounts
     /// <summary>
     /// Automation <c>renderTabsView</c> (as on macOS): draws one of the area's views into a PNG at
     /// <paramref name="output"/>, so it can be checked before the shell places it. Names:
-    /// tabSearch, overlay, tabsSettings, performanceSettings, workspaces.
+    /// tabSearch, verticalTabList, tabsSettings, performanceSettings, workspaces.
     /// </summary>
     private static async Task<AutomationReply?> RenderAsync(BrowserModel model, Window window, string name, string? output)
     {
@@ -90,7 +93,7 @@ internal static class TabsMounts
         (FrameworkElement view, double width, double height) = name switch
         {
             "tabSearch" => ((FrameworkElement)new TabSearchPanel(model) { Margin = new Thickness(30) }, 640d, 560d),
-            "overlay" => (new TabsOverlay(model), 1000d, 700d),
+            "verticalTabList" => (new VerticalTabList(model), 280d, 560d),
             "tabsSettings" => (new TabsSettingsPage(model), 760d, 900d),
             "performanceSettings" => (new PerformanceSettingsPage(model), 760d, 900d),
             "workspaces" => (new WorkspaceSwitcher(model) { Margin = new Thickness(12) }, 320d, 60d),

@@ -902,4 +902,15 @@ public class ChromiumAudioProviderTests
         Assert.Single(adapters);
         Assert.False(audio.IsMuted);
     });
+
+    [Fact]
+    public void AProviderSetLaterCoversBrowsersThatAlreadyExist() => TestLoop.Run(() =>
+    {
+        using var f = new TabsFixture();
+        var tab = f.OpenChromium("https://early.example/");
+        f.Model.SetMuted(true, tab);
+        var adapter = new Adapter();
+        f.Model.ChromiumAudioProvider = _ => adapter;
+        Assert.True(adapter.IsMuted);
+    });
 }
