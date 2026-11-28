@@ -20,7 +20,10 @@
     <!-- Program.cs is the entry point (no App.xaml). -->
     <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
   </PropertyGroup>
-  <PropertyGroup Condition="$([MSBuild]::IsOSPlatform(Windows))">
+  <!-- Self-contained (the Windows App SDK runtime ships inside the app) whenever a runtime is
+       chosen, which publishing always does (scripts\build.ps1 -Runtime win-x64 / win-arm64).
+       A plain `dotnet build` of the solution has no runtime and only compiles. -->
+  <PropertyGroup Condition="$([MSBuild]::IsOSPlatform(Windows)) and '$(RuntimeIdentifier)' != ''">
     <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
   </PropertyGroup>
   <!-- Compile-only on macOS/Linux: these steps run Windows executables (makepri, mt). -->
@@ -50,6 +53,11 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
     <Content Include="Assets\**\*">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <!-- productivity: reader view for Chromium tabs (Mozilla Readability 0.6.0, Apache 2.0, with
+         its licence, and Mosaic's reader page), shared with macOS: the repository's Resources/reader. -->
+    <Content Include="..\..\..\Resources\reader\**\*" Link="reader\%(RecursiveDir)%(Filename)%(Extension)">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
     <!-- Mosaic's licence (GPL v3 or later), shown in Settings › About & Updates. -->

@@ -46,6 +46,8 @@ public enum ContentKind
     GeckoStarting,
     /// <summary>Gecko is running but has not created this tab yet.</summary>
     GeckoOpening,
+    /// <summary>One of Mosaic's own pages (<c>mosaic://&lt;host&gt;</c>, <see cref="BrowserModel.InternalPage"/>); no engine.</summary>
+    InternalPage,
 }
 
 /// <summary>How the content blocker's toolbar button looks.</summary>
@@ -112,6 +114,7 @@ public sealed partial class BrowserModel : ObservableObject
     private bool canReload;
     private ContentKind content;
     private ContentMessage? message;
+    private string? internalPage;
     private string? webStoreExtensionId;
     private string addExtensionLabel = "";
 
@@ -163,6 +166,7 @@ public sealed partial class BrowserModel : ObservableObject
         // The shield shows the blocker's state.
         Blocker.PropertyChanged += (_, _) => UpdatePresentation();
         Blocker.Start();
+        PlatformAttach();  // platform: before the first tab, which may pick Chromium if Gecko is missing
 
         NewTab();
     }
@@ -334,6 +338,27 @@ public sealed partial class BrowserModel : ObservableObject
     /// </summary>
     public bool ShowsGeckoPage => content == ContentKind.GeckoPage;
 
+    /// <summary>The scheme of Mosaic's own pages: <c>mosaic://bookmarks</c>.</summary>
+    public const string InternalScheme = "mosaic";
+
+    /// <summary>
+    /// The host of a <c>mosaic://</c> address (lower-case: <c>mosaic://Bookmarks/x</c> →
+    /// "bookmarks"), or null for any other address. The app shows the page the feature area
+    /// registered for that host (<c>FeatureMounts.InternalPages</c>).
+    /// </summary>
+    public static string? InternalPageHost(string? url)
+    {
+        const string prefix = InternalScheme + "://";
+        if (url is null || !url.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) return null;
+        var rest = url[prefix.Length..];
+        var end = rest.IndexOfAny(['/', '?', '#']);
+        var host = (end < 0 ? rest : rest[..end]).ToLowerInvariant();
+        return host.Length > 0 ? host : null;
+    }
+
+    /// <summary>The host of the internal page the selected tab shows; null unless <see cref="Content"/> is <see cref="ContentKind.InternalPage"/>.</summary>
+    public string? InternalPage { get => internalPage; private set => Set(ref internalPage, value); }
+
     /// <summary>What to say in the content area when neither a page nor the start page is there.</summary>
     public ContentMessage? Message
     {
@@ -373,6 +398,7 @@ public sealed partial class BrowserModel : ObservableObject
 
     public BrowserTab NewTab(string url = "", EngineKind? engine = null, bool select = true)
     {
+        engine ??= PlatformEngineForNewTab(url);  // platform: per-site engine rules
         var tab = new BrowserTab(engine ?? this.engine);
         InsertAfterSelected(tab);
         if (select) Select(tab);
@@ -389,6 +415,7 @@ public sealed partial class BrowserModel : ObservableObject
 
     private void InsertAfterSelected(BrowserTab tab)
     {
+        if (InsertTab(tab)) return;  // tabs: workspace, pinned tabs, groups (Tabs/BrowserModel.Tabs.cs)
         var index = selectedTab is null ? -1 : Tabs.IndexOf(selectedTab);
         if (index >= 0) Tabs.Insert(index + 1, tab);
         else Tabs.Add(tab);
@@ -406,21 +433,24 @@ public sealed partial class BrowserModel : ObservableObject
     {
         var index = Tabs.IndexOf(tab);
         if (index < 0) return;
+        var successor = TabClosing(tab);  // tabs: Recently Closed; the neighbour in the same workspace
         DetachFromEngine(tab);
         Tabs.RemoveAt(index);
+        TabRemoved(tab);  // tabs: empty groups, remembered selection, session
         var wasSelected = ReferenceEquals(selectedTab, tab);
         if (wasSelected) SelectedTab = null;
-        if (Tabs.Count == 0) NewTab();
-        else if (wasSelected) Select(Tabs[Math.Min(index, Tabs.Count - 1)]);
+        if (Tabs.Count == 0 || (wasSelected && successor is null)) NewTab();  // tabs: last tab of its workspace
+        else if (wasSelected) Select(successor!);  // tabs: stays in the workspace
     }
 
     public void CloseSelectedTab()
     {
-        if (selectedTab is { } tab) Close(tab);
+        if (selectedTab is { } tab && ConfirmsClose(tab)) Close(tab);  // tabs: pinned tabs need a second Ctrl+W
     }
 
     public void SelectAdjacentTab(int offset)
     {
+        if (SelectAdjacentNavigable(offset)) return;  // tabs: within the workspace, skipping collapsed groups
         if (selectedTab is null || Tabs.Count < 2) return;
         var index = Tabs.IndexOf(selectedTab);
         Select(Tabs[(index + offset + Tabs.Count) % Tabs.Count]);
@@ -428,6 +458,7 @@ public sealed partial class BrowserModel : ObservableObject
 
     private void TabChanged(BrowserTab tab)
     {
+        LibraryTabChanged(tab);  // library: history from every tab, both engines (HistoryRecorder)
         if (!ReferenceEquals(tab, selectedTab)) return;
         if (!IsEditingAddress) AddressText = tab.Url;
         UpdatePresentation();
@@ -438,10 +469,15 @@ public sealed partial class BrowserModel : ObservableObject
     /// <summary>Handles whatever was submitted in the address bar or the start page.</summary>
     public void Navigate(string input)
     {
-        if (rules.ResolveAddress(input, searchEngine) is not { } url) return;
+        input = LibraryResolveKeyword(input);  // library: search keywords ("w swift" → Wikipedia)
+        var trimmed = input.Trim();
+        if ((InternalPageHost(trimmed) is not null ? trimmed : rules.ResolveAddress(input, searchEngine)) is not { } url) return;
         var tab = selectedTab ?? NewTab();
         IsEditingAddress = false;
+        OfferSwitchIfAlreadyOpen(tab, url);  // tabs: duplicate-tab detection
+        PlatformApplyEngineRule(url, tab);  // platform: per-site engine rules
         Load(url, tab);
+        LibraryNoteTyped(tab);  // library: typed visits rank higher
         FocusContent();
     }
 
@@ -452,6 +488,20 @@ public sealed partial class BrowserModel : ObservableObject
         tab.Failure = null;
         tab.IsLoading = true;
         tab.LastLoadRequest = time.GetUtcNow();
+
+        if (InternalPageHost(url) is { } host)
+        {
+            // Mosaic's own page: no engine is involved, and whatever the tab had in one goes.
+            DetachFromEngine(tab);
+            tab.IsLoading = false;
+            tab.CanGoBack = false;
+            tab.CanGoForward = false;
+            tab.BlockedCount = 0;
+            tab.Title = InternalPageTitle(host);
+            TabChanged(tab);
+            UpdatePresentation();
+            return;
+        }
         TabChanged(tab);
 
         switch (tab.Engine)
@@ -659,6 +709,7 @@ public sealed partial class BrowserModel : ObservableObject
             Notice = ChromiumUnavailableReason;
             return;
         }
+        if (PlatformBeginSafeSwitch(kind)) return;  // platform: keeps the page until the other engine has loaded it
         SetEnginePreference(kind, remember: true);
         if (selectedTab is not { } tab || tab.Engine == kind) return;
 
@@ -744,7 +795,7 @@ public sealed partial class BrowserModel : ObservableObject
         };
         browser.NewTabRequested += url =>
         {
-            if (Current()) NewTab(url, tab.Engine);
+            if (Current()) OpenLinkedTab(url, tab);  // tabs: next to its opener, in its group
         };
         browser.BlockedCountChanged += count =>
         {
@@ -790,7 +841,7 @@ public sealed partial class BrowserModel : ObservableObject
                 if (closedGeckoIds.Contains(state.Id)) continue;
                 if (byGeckoId.TryGetValue(state.Id, out var known))
                 {
-                    Apply(state, known);
+                    if (!known.IsAsleep) Apply(state, known);  // tabs: a discarded tab reports placeholder state
                 }
                 else if (pendingGeckoOpens == 0)
                 {
@@ -873,11 +924,13 @@ public sealed partial class BrowserModel : ObservableObject
         IsEditingAddress = false;
         AddressText = tab.Url;
         UpdatePresentation();
+        TabSelected(tab);  // tabs: workspace, remembered selection, wakes a sleeping tab
     }
 
     /// <summary>Keyboard shortcuts pressed inside Gecko arrive here as snapshot events.</summary>
     private void Handle(string eventType)
     {
+        if (LibraryHandleGeckoEvent(eventType)) return;  // library: Ctrl+D, Ctrl+H, Ctrl+Shift+O/B pressed in a Gecko page
         switch (eventType)
         {
             case "focusAddress":
@@ -896,6 +949,7 @@ public sealed partial class BrowserModel : ObservableObject
             case "toggleBlocker":
                 ToggleBlocker();
                 break;
+            case var tabs when tabs.StartsWith("tabs.", StringComparison.Ordinal): HandleTabsEvent(tabs); break;  // tabs: Ctrl+Shift+T, Ctrl+Shift+A, Ctrl+1–9
         }
     }
 
@@ -940,6 +994,7 @@ public sealed partial class BrowserModel : ObservableObject
 
         var kind = ContentFor(tab);
         Message = MessageFor(kind, tab);
+        InternalPage = kind == ContentKind.InternalPage ? InternalPageHost(tab!.Url) : null;
         Content = kind;
 
         foreach (var other in Tabs)
@@ -980,9 +1035,15 @@ public sealed partial class BrowserModel : ObservableObject
             : countText;
     }
 
+    /// <summary>"reading-list" → "Reading List": the tab's title until the page sets its own.</summary>
+    private static string InternalPageTitle(string host) =>
+        string.Join(' ', host.Split('-', StringSplitOptions.RemoveEmptyEntries)
+            .Select(word => char.ToUpperInvariant(word[0]) + word[1..]));
+
     private ContentKind ContentFor(BrowserTab? tab)
     {
         if (tab is null || tab.IsStartPage) return ContentKind.StartPage;
+        if (InternalPageHost(tab.Url) is not null) return ContentKind.InternalPage;
         if (tab.Failure is not null) return ContentKind.Failure;
         if (tab.Engine == EngineKind.Chromium)
         {
@@ -1078,6 +1139,8 @@ public sealed partial class BrowserModel : ObservableObject
     {
         if (isShutDown) return;
         isShutDown = true;
+        FinishTabs();  // tabs: final session save, clean-exit marker
+        LibraryShutdown();  // library: record visits still waiting for their title
         foreach (var tab in Tabs)
         {
             if (tab.Chromium is not { } browser) continue;
