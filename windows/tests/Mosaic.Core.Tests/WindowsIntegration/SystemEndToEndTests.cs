@@ -85,6 +85,28 @@ public sealed class SystemEndToEndTests(ITestOutputHelper output) : IDisposable
         }
     }
 
+    private List<string> Tabs() =>
+        [.. Do("dump")["state"]!["tabs"]!.AsArray().Select(t => t!["url"]!.GetValue<string>())];
+
+    private void SecondLaunch(string arguments)
+    {
+        var start = new ProcessStartInfo(Environment.GetEnvironmentVariable("MOSAIC_APP_EXE")!, arguments) { UseShellExecute = false };
+        start.Environment["MOSAIC_DATA_DIR"] = data;
+        using var second = Process.Start(start)!;
+        Assert.True(second.WaitForExit(30_000), "The second launch did not hand over and exit.");
+        output.WriteLine($"second launch {arguments} → exit {second.ExitCode}");
+    }
+
+    private static void WaitFor(Func<bool> condition, string what)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(20);
+        while (!condition())
+        {
+            if (DateTime.UtcNow > deadline) throw new TimeoutException("Timed out waiting for " + what + ".");
+            Thread.Sleep(300);
+        }
+    }
+
     [AppFact]
     public void SystemAreaWorksInTheRunningApp()
     {
@@ -93,6 +115,9 @@ public sealed class SystemEndToEndTests(ITestOutputHelper output) : IDisposable
         Assert.True(system["iconFont"]!["names"]!.GetValue<int>() > 200);
         output.WriteLine("Icon font: " + system["iconFont"]!.ToJsonString());
         output.WriteLine("Appearance: " + system["appearance"]!.ToJsonString());
+        output.WriteLine("Appearance listener: " + system["appearanceListener"]);
+        Assert.StartsWith("listening", system["appearanceListener"]!.GetValue<string>());
+        Assert.True(system["appearance"]!["accent"]!.AsObject().Count == 7, "The listener did not read the accent colours.");
 
         // Default browser: register under a throwaway name, check, remove.
         const string name = "MosaicE2E";
@@ -113,10 +138,21 @@ public sealed class SystemEndToEndTests(ITestOutputHelper output) : IDisposable
         Assert.Equal("https://example.com/?q=a%20b", activated["request"]!["targets"]![0]!.GetValue<string>());
         Assert.True(Do("dump")["state"]!["tabs"]!.AsArray().Count >= Math.Max(1, tabsBefore));
 
+        // A real second launch, as the shell runs the registered open command and the jump list's
+        // task: forwarded to this window by the single-instance channel.
+        var before = Tabs();
+        SecondLaunch("--mosaic-automation --single-argument https://example.net/second launch");
+        WaitFor(() => Tabs().Any(t => t == "https://example.net/second%20launch"), "the forwarded URL to open in a tab");
+        var count = Tabs().Count;
+        SecondLaunch("--mosaic-automation --new-tab");
+        WaitFor(() => Tabs().Count == count + 1, "the jump list's New tab to open a tab");
+        output.WriteLine($"Tabs before second launches: {before.Count}, after: {Tabs().Count}");
+
         // Notifications: the system accepts it (shown) or Mosaic falls back; either way it is recorded.
         var notified = Do("notify", "Mosaic test|End-to-end notification")["result"]!;
         output.WriteLine("Notification status: " + notified["status"]);
         Assert.False(notified["status"]!.GetValue<string>().StartsWith("failed", StringComparison.Ordinal));
+        output.WriteLine("Notifications: " + Do("dump")["state"]!["system"]!["notifications"]!["status"]);
         Do("notifyActivate", "area=automation;check=1");
         Assert.Equal("1", Do("dump")["state"]!["system"]!["notifications"]!["lastActivation"]!["check"]!.GetValue<string>());
 
