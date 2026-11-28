@@ -48,6 +48,9 @@ public sealed class WebView2Browser : IChromiumBrowser, IPageScriptHost
         this.engine = engine;
         pendingUrl = url;
         IsPrivate = isPrivate; // privacy: InPrivate browser for a private tab
+        // A Tab stop in the window: screen readers announce it by this name (page title added).
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(View, "Web page");
+        TitleChanged += title => Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(View, title.Length > 0 ? $"Web page: {title}" : "Web page");
     }
 
     /// <summary>A private tab's browser: InPrivate, in the shared in-memory private profile.</summary>
@@ -124,6 +127,11 @@ public sealed class WebView2Browser : IChromiumBrowser, IPageScriptHost
             };
             core.NavigationCompleted += (_, completed) =>
             {
+                // DocumentTitleChanged only fires when the title differs from the previous
+                // document's. Loading the page already shown (same address, reload) clears the
+                // tab's title in the model and then leaves it empty, so report it again here.
+                var title = core.DocumentTitle;
+                Raise(() => TitleChanged?.Invoke(title));
                 ReportLoadState(core, loading: false);
                 if (!completed.IsSuccess && completed.WebErrorStatus != CoreWebView2WebErrorStatus.OperationCanceled)
                 {

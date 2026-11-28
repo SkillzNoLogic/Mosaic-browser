@@ -344,7 +344,8 @@ public sealed class ContentArea : Grid
     private void Gecko_PageActivated(object? sender, EventArgs e)
     {
         // The user is in the page now; whatever was half-typed in the address field is over, and
-        // the blocker's popover goes too.
+        // the blocker's popover goes too. What they do there shows up in Gecko's state soon.
+        (model.Gecko as GeckoEngine)?.NoteActivity();
         model.EndAddressEditing();
         model.ShowBlocker = false;
     }

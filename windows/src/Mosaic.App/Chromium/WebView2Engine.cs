@@ -183,6 +183,8 @@ internal sealed class WebView2Engine : IChromiumEngine, IChromiumExtensionHost, 
                 System.Diagnostics.Trace.TraceError($"[WebView2Engine] Configuring the environment failed: {error}");
             }
             environment = CoreWebView2Environment.CreateWithOptionsAsync("", AppPaths.ChromiumData, options).AsTask();
+            environment.ContinueWith(_ => Mosaic.Core.Performance.StartupTrace.Mark(Mosaic.Core.Performance.StartupTrace.ChromiumReady),
+                CancellationToken.None, TaskContinuationOptions.OnlyOnRanToCompletion, TaskScheduler.Default);
             Features.Privacy.ChromiumPrivacy.EnvironmentCreated(environment); // privacy: data operations with no tab open
         }
         return environment;

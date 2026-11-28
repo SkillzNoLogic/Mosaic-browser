@@ -58,9 +58,17 @@ function Send-MosaicCommand {
             throw "No Mosaic is listening on \\.\pipe\$PipeName. Start it with --mosaic-automation."
         }
 
+        # Writing can block too, when the app has accepted the connection but its UI thread is
+        # hung (the pipe's buffer fills): time it out like the reply.
         $bytes = $utf8.GetBytes($json + "`n")
-        $pipe.Write($bytes, 0, $bytes.Length)
-        $pipe.Flush()
+        $sending = $pipe.WriteAsync($bytes, 0, $bytes.Length)
+        if (-not $sending.Wait($ReplyTimeoutSeconds * 1000)) {
+            throw "Mosaic did not take the command '$Do' within $ReplyTimeoutSeconds s (is its UI thread hung?)."
+        }
+        $flushing = $pipe.FlushAsync()
+        if (-not $flushing.Wait($ReplyTimeoutSeconds * 1000)) {
+            throw "Mosaic did not take the command '$Do' within $ReplyTimeoutSeconds s (is its UI thread hung?)."
+        }
 
         $reader = New-Object System.IO.StreamReader($pipe, $utf8, $false, 4096, $true)
         $pending = $reader.ReadLineAsync()

@@ -157,9 +157,12 @@ public sealed partial class BrowserModel : ObservableObject
         Blocker = new ContentBlocker(gecko, settings, blocker, this.time);
         gecko.OnStarted = async () =>
         {
-            // The blocker first, so the very first page is already filtered.
-            await Blocker.BeginGeckoAsync(); // privacy: the first page loads while Gecko compiles the lists (its requests wait)
-            await extensions.LoadAllIntoGeckoAsync();
+            // privacy + perf: the first page does not wait for the blocker's lists or extensions.
+            // BeginGeckoAsync returns at once after telling the agent to hold tabs' requests until
+            // its engine is ready (so the first page is still filtered from its first request) and
+            // starts the compile in the background; extensions load alongside the first page.
+            await Blocker.BeginGeckoAsync();
+            GeckoSetup = ConfigureGeckoAsync();
         };
         // "Add to Mosaic" turns into "Reinstall" once the listing's extension is installed.
         extensions.PropertyChanged += (_, _) => UpdatePresentation();
@@ -172,6 +175,23 @@ public sealed partial class BrowserModel : ObservableObject
     }
 
     public IGeckoEngine Gecko { get; }
+
+    /// <summary>The blocker and extensions being set up in a Gecko that just started (tests await it).</summary>
+    internal Task GeckoSetup { get; private set; } = Task.CompletedTask;
+
+    private async Task ConfigureGeckoAsync()
+    {
+        try
+        {
+            await Extensions.LoadAllIntoGeckoAsync();
+            await Blocker.GeckoConfiguring;  // started by BeginGeckoAsync; tests wait on GeckoSetup
+        }
+        catch (Exception error)
+        {
+            // Gecko keeps running; it is only missing what failed (each reports its own state).
+            System.Diagnostics.Trace.TraceError($"[BrowserModel] Setting up Gecko failed: {error}");
+        }
+    }
     public ExtensionManager Extensions { get; }
     public ContentBlocker Blocker { get; }
 

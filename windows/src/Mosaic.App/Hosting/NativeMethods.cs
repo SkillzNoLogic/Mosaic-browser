@@ -361,6 +361,10 @@ internal static unsafe partial class NativeMethods
     [LibraryImport("user32.dll")]
     internal static partial uint GetDpiForWindow(nint hWnd);
 
+    [LibraryImport("user32.dll", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static partial bool SetWindowTextW(nint hWnd, string text);
+
     [LibraryImport("user32.dll")]
     internal static partial nint DefWindowProcW(nint hWnd, int message, nint wParam, nint lParam);
 
