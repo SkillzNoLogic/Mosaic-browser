@@ -15,7 +15,7 @@ namespace Mosaic.App.Features.Downloads;
 /// <c>DownloadsMounts</c>); <see cref="Attach(CoreWebView2, Guid?, bool)"/> is safe to call more than once.</para>
 /// <para>WebView2 has no API to start a download of a URL (CEF's <c>StartDownload</c>), which
 /// retries and the <c>download</c> automation command need. <see cref="StartDownload"/> navigates
-/// a hidden helper WebView2 (same environment and profile) to the URL: if the server sends a
+/// a new hidden helper WebView2 (same environment and profile) to the URL: if the server sends a
 /// file, its <c>DownloadStarting</c> reaches the manager as usual; if it turns out to be a page,
 /// the manager downloads it with Gecko instead (<see cref="DownloadManager.ChromiumStartFailed"/>).</para>
 /// </remarks>
@@ -32,11 +32,18 @@ internal sealed class WebView2Downloads(
     private readonly Dictionary<string, Guid> tabHintsByUrl = [];
     private CoreWebView2Environment? environment;
     private CoreWebView2Profile? profile;
-    private CoreWebView2Controller? helper;
-    private Task<CoreWebView2Controller?>? creatingHelper;
+    /// <summary>Hidden helpers still alive (each one's download may still be running).</summary>
+    private readonly List<CoreWebView2Controller> helpers = [];
     private readonly SemaphoreSlim helperTurn = new(1, 1);
     /// <summary>The URL the helper is fetching, and what became of it (true: a download started).</summary>
-    private (string Url, TaskCompletionSource<bool> Outcome)? helperJob;
+    private HelperJob? helperJob;
+
+    private sealed class HelperJob(string url)
+    {
+        public string Url { get; } = url;
+        public TaskCompletionSource<bool> Outcome { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public WebView2Download? Download { get; set; }
+    }
 
     public string? UserAgent { get; private set; }
 
@@ -113,10 +120,13 @@ internal sealed class WebView2Downloads(
         args.Handled = true;
         var deferral = args.GetDeferral();
         // The helper's URL turned out to be a file: settled now, before anything can race it.
+        var operation = args.DownloadOperation;
+        var download = new WebView2Download(operation, sender);
         string? requested = null;
         if (fromHelper && helperJob is { } job)
         {
             requested = job.Url;
+            job.Download = download; // keeps its helper alive while it runs
             job.Outcome.TrySetResult(true);
         }
         try
@@ -129,8 +139,6 @@ internal sealed class WebView2Downloads(
                 else if (tabHintsByUrl.TryGetValue(args.DownloadOperation.Uri, out var byUrl)) tabId = byUrl;
             }
             tabHintsByUrl.Remove(args.DownloadOperation.Uri);
-            var operation = args.DownloadOperation;
-            var download = new WebView2Download(operation, sender);
             var suggested = DownloadFileName.FromContentDisposition(operation.ContentDisposition)
                 ?? (string.IsNullOrEmpty(args.ResultFilePath) ? null : Path.GetFileName(args.ResultFilePath));
             var path = await manager.ChromiumStartingAsync(
@@ -203,32 +211,64 @@ internal sealed class WebView2Downloads(
         return true;
     }
 
-    /// <summary>One URL at a time: navigate the helper and wait for a download, a page, or nothing.</summary>
+    /// <summary>
+    /// One URL at a time, each in a new hidden helper: Chromium blocks a page from starting a
+    /// second download on its own ("multiple automatic downloads"), so a helper is never reused.
+    /// It is closed once its download is over (or at once when there was none).
+    /// </summary>
     private async Task FetchWithHelperAsync(string url)
     {
         await helperTurn.WaitAsync();
+        CoreWebView2Controller? controller = null;
+        HelperJob? job = null;
         try
         {
             Trace($"helper: fetching {url} (environment {(environment is null ? "not yet known" : "known")})");
-            var controller = await (creatingHelper ??= CreateHelperAsync());
+            controller = await CreateHelperAsync();
             Trace($"helper: {(controller is null ? "unavailable" : "ready")}");
             if (controller is null)
             {
                 manager.ChromiumStartFailed(url);
                 return;
             }
-            var outcome = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-            helperJob = (url, outcome);
+            job = new HelperJob(url);
+            helperJob = job;
             controller.CoreWebView2.Navigate(url);
-            var finished = await Task.WhenAny(outcome.Task, Task.Delay(HelperPatience));
+            var finished = await Task.WhenAny(job.Outcome.Task, Task.Delay(HelperPatience));
+            var started = finished == job.Outcome.Task && job.Outcome.Task.Result;
+            Trace($"helper: {url} {(started ? "is a file" : finished == job.Outcome.Task ? "is a page" : "did not answer")}");
             // A URL that is a page (not a file), or that never answered, is downloaded by Gecko.
-            if (finished != outcome.Task || !outcome.Task.Result) manager.ChromiumStartFailed(url);
+            if (!started) manager.ChromiumStartFailed(url);
+        }
+        catch (Exception error)
+        {
+            Trace($"helper: {url} failed: {error.Message}");
+            manager.ChromiumStartFailed(url);
         }
         finally
         {
             helperJob = null;
             helperTurn.Release();
+            if (controller is not null) _ = CloseWhenDoneAsync(controller, job?.Download);
         }
+    }
+
+    private async Task CloseWhenDoneAsync(CoreWebView2Controller controller, WebView2Download? download)
+    {
+        try
+        {
+            while (download is not null &&
+                   download.State is ChromiumDownloadState.InProgress or ChromiumDownloadState.Paused or ChromiumDownloadState.AwaitingVerdict)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(5));
+            }
+        }
+        catch (Exception)
+        {
+            // The operation is gone: so is the reason to keep the helper.
+        }
+        helpers.Remove(controller);
+        Safely(controller.Close);
     }
 
     private async Task<CoreWebView2Controller?> CreateHelperAsync()
@@ -256,7 +296,7 @@ internal sealed class WebView2Downloads(
                     _ => job.Outcome.TrySetResult(false), TaskScheduler.FromCurrentSynchronizationContext());
             };
             Attach(controller.CoreWebView2, isHelper: true);
-            helper = controller;
+            helpers.Add(controller);
             return controller;
         }
         catch (Exception error)
@@ -285,8 +325,8 @@ internal sealed class WebView2Downloads(
     /// <summary>Closes the helper (window closing).</summary>
     public void Close()
     {
-        helper?.Close();
-        helper = null;
+        foreach (var controller in helpers.ToList()) Safely(controller.Close);
+        helpers.Clear();
     }
 }
 
