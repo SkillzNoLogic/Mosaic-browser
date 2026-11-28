@@ -165,6 +165,12 @@ internal sealed class WebView2Engine : IChromiumEngine, IChromiumExtensionHost
             var options = new CoreWebView2EnvironmentOptions { AreBrowserExtensionsEnabled = true };
             try
             {
+                // Web-content languages (platform area): Settings › Languages.
+                if (Features.Platform.PlatformChromium.LanguageOptions() is { } languages)
+                {
+                    options.Language = languages.Language;
+                    options.AdditionalBrowserArguments = $"{options.AdditionalBrowserArguments} {languages.BrowserArgument}".Trim();
+                }
                 ConfigureEnvironment?.Invoke(options);
             }
             catch (Exception error)
