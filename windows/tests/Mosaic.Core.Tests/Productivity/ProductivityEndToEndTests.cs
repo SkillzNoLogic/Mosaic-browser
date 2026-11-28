@@ -21,6 +21,16 @@ public sealed class ProductivityAppFactAttribute : FactAttribute
 }
 
 /// <summary>
+/// Other areas' end-to-end tests drive their own Mosaic over the same automation pipe (and Mosaic
+/// is single-instance): these run on their own, not alongside them.
+/// </summary>
+[CollectionDefinition(Name, DisableParallelization = true)]
+public sealed class ProductivityEndToEnd
+{
+    public const string Name = "Productivity end to end";
+}
+
+/// <summary>
 /// The productivity area in the running app (WinUI, WebView2, Gecko) through the automation pipe:
 /// the command palette, customisable shortcuts (including real key presses), reader view in both
 /// engines, Speed Dial on the New Tab page with its configured background, and the Shortcuts
@@ -28,6 +38,7 @@ public sealed class ProductivityAppFactAttribute : FactAttribute
 /// with the smoke test's output), else to the test's temporary folder.
 /// <code>$env:MOSAIC_APP_EXE = 'windows\publish\win-x64\Mosaic.exe'; dotnet test windows/tests/Mosaic.Core.Tests --filter ProductivityEndToEnd</code>
 /// </summary>
+[Collection(ProductivityEndToEnd.Name)]
 public sealed class ProductivityEndToEndTests(ITestOutputHelper output) : IDisposable
 {
     private readonly string data = Path.Combine(Path.GetTempPath(), "mosaic-productivity-e2e-" + Guid.NewGuid().ToString("N")[..8]);
@@ -96,7 +107,15 @@ public sealed class ProductivityEndToEndTests(ITestOutputHelper output) : IDispo
         var clock = Stopwatch.StartNew();
         while (true)
         {
-            var state = await State();
+            JsonObject state;
+            try { state = await State(); }
+            catch (Exception error) when (error is IOException or TimeoutException or OperationCanceledException)
+            {
+                // The pipe is busy for a moment (another command, the app still starting).
+                Assert.True(clock.Elapsed.TotalSeconds < seconds, $"Timed out waiting for {what}: {error.Message}");
+                await Task.Delay(500);
+                continue;
+            }
             bool met;
             try { met = condition(state); }
             catch (Exception) { met = false; }

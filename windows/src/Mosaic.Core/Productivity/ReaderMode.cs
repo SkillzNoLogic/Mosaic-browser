@@ -30,7 +30,9 @@ public sealed class ReaderMode
     /// <summary>Prefix of the reader page's messages (<c>chrome.webview.postMessage</c>).</summary>
     internal const string MessagePrefix = "__mosaicReader:";
 
-    private static readonly TimeSpan[] GeckoProbeDelays = [TimeSpan.FromSeconds(0.3), TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(2.5)];
+    /// <summary>Gecko judges a page some time after it loads (longer on a slow machine): ask a few times, spaced out.</summary>
+    private static readonly TimeSpan[] GeckoProbeDelays =
+        [TimeSpan.FromSeconds(0.3), TimeSpan.FromSeconds(0.7), TimeSpan.FromSeconds(1.5), TimeSpan.FromSeconds(2.5), TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(10)];
     private static readonly TimeSpan ChromiumProbeDelay = TimeSpan.FromMilliseconds(150);
 
     private sealed class TabState
