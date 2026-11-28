@@ -565,8 +565,16 @@ function Open-TestPage {
         }
     }
     else {
-        if ($Engine) { Set-Engine $Engine | Out-Null }
-        Invoke-Mosaic 'navigate' $url | Out-Null
+        $already = $false
+        if ($Engine) {
+            $switched = Set-Engine $Engine
+            # Switching the engine reloads the page; navigating again to the same address is a
+            # different code path (covered by its own winui scenario) that should not mask the
+            # feature a scenario is about.
+            $current = ([string](Get-Field (Get-SelectedTab $switched) 'url')).TrimEnd('/')
+            $already = $current -eq $url.TrimEnd('/')
+        }
+        if (-not $already) { Invoke-Mosaic 'navigate' $url | Out-Null }
     }
     $what = "the selected tab to load $url"
     if ($Engine) { $what += " on $Engine" }
