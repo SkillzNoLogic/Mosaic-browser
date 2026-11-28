@@ -38,6 +38,11 @@ public sealed class DownloadsEndToEndTests : IDisposable
     private readonly ThrottledServer server = new();
     private Process? app;
 
+    /// <summary>Where screenshots, the dump and diagnostics go: the smoke job's uploaded folder in CI.</summary>
+    private static readonly string Evidence = WindowsFolder() is { } folder && NamedApp() is not null
+        ? Path.Combine(folder.FullName, "artifacts", "smoke", "downloads", Environment.GetEnvironmentVariable("PROCESSOR_ARCHITECTURE") ?? "app")
+        : Path.Combine(Path.GetTempPath(), "mosaic-dl-e2e-evidence");
+
     public static string? NamedApp() =>
         Environment.GetEnvironmentVariable("MOSAIC_APP_EXE") is { Length: > 0 } named && File.Exists(named) ? Path.GetFullPath(named) : null;
 
@@ -83,6 +88,24 @@ public sealed class DownloadsEndToEndTests : IDisposable
     {
         try
         {
+            if (app is { HasExited: true })
+            {
+                // It ended on its own: keep what Windows says about it next to the trace.
+                File.AppendAllText(Path.Combine(Evidence, "mosaic-exit.txt"), $"Mosaic exited with code 0x{app.ExitCode:X8} at {app.ExitTime:O}\n");
+                try
+                {
+                    var events = new ProcessStartInfo("powershell.exe") { UseShellExecute = false, RedirectStandardOutput = true };
+                    foreach (var argument in new[] { "-NoProfile", "-Command",
+                        "Get-WinEvent -FilterHashtable @{LogName='Application'; StartTime=(Get-Date).AddMinutes(-15)} -ErrorAction SilentlyContinue | Where-Object { $_.Message -match 'Mosaic|WebView2|msedgewebview2' } | Select-Object -First 8 | Format-List TimeCreated, ProviderName, Id, Message | Out-String -Width 400" })
+                    {
+                        events.ArgumentList.Add(argument);
+                    }
+                    using var query = Process.Start(events)!;
+                    File.AppendAllText(Path.Combine(Evidence, "mosaic-exit.txt"), query.StandardOutput.ReadToEnd());
+                    query.WaitForExit(30_000);
+                }
+                catch (Exception) { }
+            }
             if (app is { HasExited: false })
             {
                 try { Send("quit").Wait(TimeSpan.FromSeconds(5)); }
@@ -168,6 +191,9 @@ public sealed class DownloadsEndToEndTests : IDisposable
         var start = new ProcessStartInfo(exe) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(exe)! };
         start.ArgumentList.Add(Automation.Flag);
         start.Environment["MOSAIC_DATA_DIR"] = Path.Combine(root, "data");
+        Directory.CreateDirectory(Evidence);
+        start.Environment["MOSAIC_TRACE_FILE"] = Path.Combine(Evidence, "mosaic-trace.log");
+        start.RedirectStandardError = true;
         // The isolated data folder has no Gecko of its own: use the one bootstrap.ps1 installed.
         var installed = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Mosaic", "Engines", "Firefox", "firefox.exe");
         if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("MOSAIC_GECKO_EXE")) && File.Exists(installed))
@@ -175,6 +201,9 @@ public sealed class DownloadsEndToEndTests : IDisposable
             start.Environment["MOSAIC_GECKO_EXE"] = installed;
         }
         app = Process.Start(start)!;
+        var errors = Path.Combine(Evidence, "mosaic-stderr.log");
+        app.ErrorDataReceived += (_, line) => { if (line.Data is not null) try { File.AppendAllText(errors, line.Data + "\n"); } catch (IOException) { } };
+        app.BeginErrorReadLine();
         var clock = Stopwatch.StartNew();
         while (true)
         {
@@ -312,9 +341,7 @@ public sealed class DownloadsEndToEndTests : IDisposable
 
         // In the real shell: the toolbar button is mounted (not a placeholder), its flyout opens
         // over the page (Gecko hidden under it), and window screenshots show all three.
-        var shellShots = WindowsFolder() is { } win && NamedApp() is not null
-            ? Path.Combine(win.FullName, "artifacts", "smoke", "downloads", Environment.GetEnvironmentVariable("PROCESSOR_ARCHITECTURE") ?? "app")
-            : Path.Combine(root, "shots");
+        var shellShots = Evidence;
         Directory.CreateDirectory(shellShots);
         var shell = (await Send("dump"))["state"]!["shell"]!;
         Assert.True(Find(shell, "rendered").Any(node => node.GetValueKind() == System.Text.Json.JsonValueKind.True), "the composed shell is rendered: " + shell.ToJsonString());
@@ -344,9 +371,7 @@ public sealed class DownloadsEndToEndTests : IDisposable
         Assert.True((await Downloads())["popoverShown"]!.GetValue<bool>());
         await Ok("downloadsPopover", "false");
         // Into the smoke job's uploaded folder when there is one, so the views can be looked at.
-        var shots = WindowsFolder() is { } windows && NamedApp() is not null
-            ? Path.Combine(windows.FullName, "artifacts", "smoke", "downloads", Environment.GetEnvironmentVariable("PROCESSOR_ARCHITECTURE") ?? "app")
-            : Path.Combine(root, "shots");
+        var shots = Evidence;
         var snapshots = Path.Combine(shots, "downloads");
         await Ok("downloadsSnapshot", snapshots);
         foreach (var suffix in new[] { "popover", "page", "settings", "button" })

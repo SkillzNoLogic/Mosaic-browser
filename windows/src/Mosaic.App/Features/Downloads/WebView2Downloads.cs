@@ -208,7 +208,9 @@ internal sealed class WebView2Downloads(
         await helperTurn.WaitAsync();
         try
         {
+            Trace($"helper: fetching {url} (environment {(environment is null ? "not yet known" : "known")})");
             var controller = await (creatingHelper ??= CreateHelperAsync());
+            Trace($"helper: {(controller is null ? "unavailable" : "ready")}");
             if (controller is null)
             {
                 manager.ChromiumStartFailed(url);
@@ -232,8 +234,13 @@ internal sealed class WebView2Downloads(
     {
         try
         {
-            if (environment is null && environmentSource is not null) environment = await environmentSource();
+            if (environment is null && environmentSource is not null)
+            {
+                Trace("helper: asking the Chromium engine for its environment");
+                environment = await environmentSource();
+            }
             if (environment is null) return null;
+            Trace("helper: creating the hidden controller");
             var controller = await environment.CreateCoreWebView2ControllerAsync(
                 CoreWebView2ControllerWindowReference.CreateFromWindowHandle((ulong)window));
             controller.IsVisible = false;
@@ -249,11 +256,14 @@ internal sealed class WebView2Downloads(
             helper = controller;
             return controller;
         }
-        catch (Exception)
+        catch (Exception error)
         {
+            Trace($"helper: could not be created: {error}");
             return null;
         }
     }
+
+    private static void Trace(string message) => global::System.Diagnostics.Trace.TraceInformation($"[Downloads] {message}");
 
     public async Task<string?> CookiesAsync(string url)
     {
