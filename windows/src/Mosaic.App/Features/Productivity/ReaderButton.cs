@@ -20,6 +20,13 @@ internal sealed class ReaderButton : StackPanel
 {
     public const string CoverId = "productivity.readerSettings";
 
+    /// <summary>Reader buttons currently in the window (the shell places one in the address field), for automation.</summary>
+    public static readonly List<ReaderButton> Live = [];
+
+    public bool IsReaderOn => toggle.IsChecked == true;
+
+    public bool IsReaderEnabled => toggle.IsEnabled;
+
     private readonly BrowserModel model;
     private readonly ReaderMode reader;
     private readonly ToggleButton toggle;
@@ -53,12 +60,14 @@ internal sealed class ReaderButton : StackPanel
 
         Loaded += (_, _) =>
         {
+            Live.Add(this);
             model.PropertyChanged += ModelChanged;
             reader.Changed += ReaderChanged;
             Update();
         };
         Unloaded += (_, _) =>
         {
+            Live.Remove(this);
             model.PropertyChanged -= ModelChanged;
             reader.Changed -= ReaderChanged;
         };

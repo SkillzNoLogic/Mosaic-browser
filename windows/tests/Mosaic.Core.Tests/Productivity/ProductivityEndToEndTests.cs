@@ -242,6 +242,12 @@ public sealed class ProductivityEndToEndTests(ITestOutputHelper output) : IDispo
             await Ok("renderProductivityView", view, path);
             Assert.True(new FileInfo(path).Length > 1000, $"{path} is empty");
         }
+
+        // A clean quit: the productivity services shut down with the window, no crash.
+        try { await Send("quit"); } catch (Exception error) when (error is IOException or TimeoutException) { }
+        Assert.True(app!.WaitForExit(30_000), "Mosaic was still running 30 s after quit");
+        Assert.Equal(0, app.ExitCode);
+        output.WriteLine("ok: quit cleanly (exit code 0)");
     }
 
     [ProductivityAppFact]
@@ -258,9 +264,13 @@ public sealed class ProductivityEndToEndTests(ITestOutputHelper output) : IDispo
         state = await Until(s => Productivity(s)["geckoForwardingAccepted"]?.GetValue<int>() == Productivity(s)["geckoForwarding"]!.AsArray().Count,
             "the agent to hold Mosaic's whole forwarding table");
         state = await Until(s => Flag(ReaderOfSelected(s)["available"]), "Gecko to judge the page an article");
+        // The toolbar's reader button (the shell places it in the address field) offers it.
+        await Until(s => Ui(s)["readerButtons"]!.AsArray().Any(b => Flag(b!["visible"]) && Flag(b["enabled"])),
+            "the address field's reader button to be shown and enabled for the article", 20);
         await Ok("reader", "on");
         state = await Until(s => Flag(ReaderOfSelected(s)["active"]) && Text(Selected(s)!["url"]).StartsWith("about:reader?", StringComparison.Ordinal),
             "Gecko's reader view to show");
+        await Until(s => Ui(s)["readerButtons"]!.AsArray().Any(b => Flag(b!["on"])), "the reader button to show reader view is on", 20);
         await Ok("readerSettings", """{"theme":"sepia","fontSize":7}""");
         await Task.Delay(1500);
         await Screenshot("5-reader-gecko");
@@ -275,6 +285,7 @@ public sealed class ProductivityEndToEndTests(ITestOutputHelper output) : IDispo
         state = await Until(s => Flag(ReaderOfSelected(s)["available"]), "Readability to judge the page an article");
         await Ok("reader", "on");
         state = await Until(s => Flag(ReaderOfSelected(s)["active"]), "the Chromium reader view to show");
+        await Until(s => Ui(s)["readerButtons"]!.AsArray().Any(b => Flag(b!["on"])), "the reader button to show reader view is on (Chromium)", 20);
         Assert.Equal("sepia", Text(Productivity(state)["reader"]!["settings"]!["theme"]));
         await Task.Delay(1000);
         await Screenshot("6-reader-chromium");

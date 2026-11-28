@@ -34,16 +34,30 @@ internal static class ProductivityStartup
             new ShortcutCommand(FullScreen, "Full Screen", "View", KeyCombo.Plain(KeyCombo.FunctionKey(11))),
             _ => ToggleFullScreen(window));
 
+        var closed = false;
+        window.Closed += (_, _) => closed = true;
         if (window is MainWindow main)
         {
             // The window's one entry for shortcuts: it sees every key press first, from Mosaic's
             // controls and (forwarded by WebView2) from Chromium pages.
-            main.KeyHandler = (key, modifiers) => HandleKey(model, queue, new KeyCombo((int)key, modifiers));
+            main.KeyHandler = (key, modifiers) => !closed && HandleKey(model, queue, new KeyCombo((int)key, modifiers));
             Dispatch = "keyHandler";
             // Areas that added their own accelerators for keys now in the catalogue: the key
             // handler runs first, and a key the user moved elsewhere must not still act.
-            queue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => TakeOverAccelerators(main.Root, shortcuts));
-            window.Activated += (_, _) => TakeOverAccelerators(main.Root, shortcuts);
+            queue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+            {
+                if (!closed) TakeOverAccelerators(main.Root, shortcuts);
+            });
+            void Activated(object sender, WindowActivatedEventArgs args)
+            {
+                if (!closed) TakeOverAccelerators(main.Root, shortcuts);
+            }
+            window.Activated += Activated;
+            window.Closed += (_, _) =>
+            {
+                window.Activated -= Activated;
+                main.KeyHandler = null;
+            };
             EmbedSpeedDial(model, main);
         }
         else
@@ -53,7 +67,12 @@ internal static class ProductivityStartup
         }
 
         // Commands other areas register later (from any thread) reach the key handler and Gecko.
-        ShortcutCommands.Changed += () => queue.TryEnqueue(shortcuts.Refresh);
+        void CatalogueChanged() => queue.TryEnqueue(() =>
+        {
+            if (!closed) shortcuts.Refresh();
+        });
+        ShortcutCommands.Changed += CatalogueChanged;
+        window.Closed += (_, _) => ShortcutCommands.Changed -= CatalogueChanged;
 
         new CommandPaletteHost(model, window).Attach();
         ProductivityRender.Register(window);
@@ -79,7 +98,14 @@ internal static class ProductivityStartup
     private static void TakeOverAccelerators(UIElement root, ShortcutManager shortcuts)
     {
         var defaults = shortcuts.Commands.SelectMany(command => command.Defaults).ToHashSet();
-        Sweep(root, 0);
+        try
+        {
+            Sweep(root, 0);
+        }
+        catch (Exception error) when (error is global::System.Runtime.InteropServices.COMException or InvalidOperationException)
+        {
+            // The window is going away.
+        }
 
         void Sweep(DependencyObject element, int depth)
         {

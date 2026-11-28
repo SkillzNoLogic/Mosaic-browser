@@ -33,6 +33,12 @@ internal static class ProductivityRender
             ["newTabBackground"] = SpeedDialView.EmbeddedBackdrop?.IsPainting ?? false,
             ["paletteCovering"] = FeatureMounts.PageCovers.Contains(CommandPaletteHost.CoverId),
             ["readerComponentRegistered"] = FeatureMounts.Components.ContainsKey("reader"),
+            ["readerButtons"] = new JsonArray(ReaderButton.Live.Select(b => (JsonNode)new JsonObject
+            {
+                ["enabled"] = b.IsReaderEnabled,
+                ["on"] = b.IsReaderOn,
+                ["visible"] = b.Visibility == Visibility.Visible && b.ActualWidth > 0,
+            }).ToArray()),
         });
     }
 

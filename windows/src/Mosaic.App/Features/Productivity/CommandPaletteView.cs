@@ -26,11 +26,22 @@ internal sealed class CommandPaletteHost(BrowserModel model, Window window)
     private Popup? popup;
     private CommandPaletteView? view;
 
-    public void Attach() => palette.PropertyChanged += PaletteChanged;
+    private bool closed;
+
+    public void Attach()
+    {
+        palette.PropertyChanged += PaletteChanged;
+        window.Closed += (_, _) =>
+        {
+            closed = true;
+            palette.PropertyChanged -= PaletteChanged;
+            FeatureMounts.CoverPage(CoverId, false);
+        };
+    }
 
     private void PaletteChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName != nameof(CommandPalette.IsPresented)) return;
+        if (closed || e.PropertyName != nameof(CommandPalette.IsPresented)) return;
         if (palette.IsPresented) Open();
         else Close();
     }
