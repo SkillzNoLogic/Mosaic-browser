@@ -74,6 +74,14 @@ public sealed class ReaderMode
     /// <summary>A tab's reader state or the settings changed (argument: the tab, or null for settings).</summary>
     public event Action<BrowserTab?>? Changed;
 
+    private bool shutDown;
+
+    /// <summary>After <see cref="Shutdown"/> (the window has closed) nothing is told any more.</summary>
+    private void Raise(BrowserTab? tab)
+    {
+        if (!shutDown) Changed?.Invoke(tab);
+    }
+
     public bool IsActive(BrowserTab tab) => states.TryGetValue(tab.Id, out var state) && state.Active;
 
     public bool IsAvailable(BrowserTab tab) => states.TryGetValue(tab.Id, out var state) && state.Available;
@@ -128,7 +136,7 @@ public sealed class ReaderMode
         if (value == settings) return false;
         settings = value;
         files.Write(ProductivityFiles.ReaderFile, value.ToJson());
-        Changed?.Invoke(null);
+        Raise(null);
         return true;
     }
 
@@ -191,7 +199,7 @@ public sealed class ReaderMode
             state.ChromiumReaderUrl = url;
             state.Active = true;
             state.Available = true;
-            Changed?.Invoke(tab);
+            Raise(tab);
         }
         else
         {
@@ -207,7 +215,7 @@ public sealed class ReaderMode
         state.Active = false;
         _ = PageScripting.For(tab.Chromium)?.ExecuteScriptAsync("window.__mosaicReader ? window.__mosaicReader.exit() : false");
         StopListening(tab);
-        Changed?.Invoke(tab);
+        Raise(tab);
     }
 
     private void Listen(BrowserTab tab, IPageScriptHost host)
@@ -254,7 +262,7 @@ public sealed class ReaderMode
                 state.ChromiumReaderUrl = null;
                 state.Active = false;
                 StopListening(tab);
-                Changed?.Invoke(tab);
+                Raise(tab);
                 break;
         }
     }
@@ -352,7 +360,7 @@ public sealed class ReaderMode
             state.Active = false;
             state.Available = false;
             if (OriginalUrl(url) is { } original) model.Load(original, tab);
-            Changed?.Invoke(tab);
+            Raise(tab);
             return;
         }
 
@@ -386,7 +394,7 @@ public sealed class ReaderMode
             state.Probe = cancel;
             _ = ProbeAsync(tab, url, state, cancel.Token);
         }
-        if (before != (state.Active, state.Available)) Changed?.Invoke(tab);
+        if (before != (state.Active, state.Available)) Raise(tab);
     }
 
     /// <summary>The address an <c>about:reader</c> page shows.</summary>
@@ -457,14 +465,27 @@ public sealed class ReaderMode
     {
         if (state.Available == available) return;
         state.Available = available;
-        Changed?.Invoke(tab);
+        Raise(tab);
     }
 
     /// <summary>Before the browsers close at quit: no page-script channel may outlive its browser.</summary>
+    /// <remarks>
+    /// At quit the browsers may already be closed (WebView2 throws from a released
+    /// <c>CoreWebView2</c>), so listeners are dropped, not unsubscribed: nothing calls into an engine.
+    /// </remarks>
     internal void Shutdown()
     {
-        foreach (var tab in model.Tabs) StopListening(tab);
-        foreach (var state in states.Values) state.Probe?.Cancel();
+        shutDown = true;
+        model.Tabs.CollectionChanged -= TabsChanged;
+        foreach (var tab in watched.Values) tab.PropertyChanged -= TabPropertyChanged;
+        watched.Clear();
+        foreach (var state in states.Values)
+        {
+            state.Probe?.Cancel();
+            state.Listening = null;
+            state.Listener = null;
+        }
+        states.Clear();
     }
 
     // ---- Automation ----

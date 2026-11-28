@@ -76,7 +76,7 @@ internal static class ProductivityStartup
 
         new CommandPaletteHost(model, window).Attach();
         ProductivityRender.Register(window);
-        window.Closed += (_, _) => model.Productivity.Shutdown();
+        window.Closed += (_, _) => model.Productivity.Shutdown();  // never throws
     }
 
     /// <summary>

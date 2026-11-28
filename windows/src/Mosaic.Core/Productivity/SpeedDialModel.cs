@@ -33,13 +33,23 @@ public sealed class SpeedDialModel
 
     public event Action? Changed;
 
+    private bool shutDown;
+
+    private void Raise()
+    {
+        if (!shutDown) Changed?.Invoke();
+    }
+
+    /// <summary>The window has closed: late work (a top-site refresh) tells nobody.</summary>
+    internal void Shutdown() => shutDown = true;
+
     internal async Task LoadAsync()
     {
         var text = await Task.Run(() => files.Read(ProductivityFiles.SpeedDialFile));
         if (text is not null && SpeedDial.FromJson(text) is { } loaded)
         {
             dial = loaded;
-            Changed?.Invoke();
+            Raise();
         }
     }
 
@@ -71,7 +81,7 @@ public sealed class SpeedDialModel
             var found = CurrentTopSites();
             if (found.SequenceEqual(topSiteCandidates)) continue;
             topSiteCandidates = found;
-            Changed?.Invoke();
+            Raise();
             return;
         }
     }
@@ -156,7 +166,7 @@ public sealed class SpeedDialModel
     {
         SaveError = null;
         files.Write(ProductivityFiles.SpeedDialFile, dial.ToJson(), error => SaveError = $"Speed Dial could not be saved: {error.Message}");
-        Changed?.Invoke();
+        Raise();
     }
 
     /// <summary>Automation's <c>speedDial</c> edits (same JSON as macOS); returns "ok" or why not.</summary>

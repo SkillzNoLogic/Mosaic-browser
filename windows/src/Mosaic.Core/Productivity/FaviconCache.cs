@@ -58,6 +58,11 @@ public sealed partial class FaviconCache
     /// </summary>
     public static Func<byte[], Task<byte[]?>>? Reencode { get; set; }
 
+    private bool shutDown;
+
+    /// <summary>The window has closed: downloads still in flight tell nobody.</summary>
+    internal void Shutdown() => shutDown = true;
+
     /// <summary>An icon file became available for this host (on the UI thread).</summary>
     public event Action<string>? IconReady;
 
@@ -142,7 +147,7 @@ public sealed partial class FaviconCache
                 return;
             }
             known[host] = stored;
-            IconReady?.Invoke(host);
+            if (!shutDown) IconReady?.Invoke(host);
         });
         return stored;
     }

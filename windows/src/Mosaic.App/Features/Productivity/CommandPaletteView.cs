@@ -31,11 +31,11 @@ internal sealed class CommandPaletteHost(BrowserModel model, Window window)
     public void Attach()
     {
         palette.PropertyChanged += PaletteChanged;
+        // At quit nothing more is drawn or uncovered: other areas' handlers must not run on a closed window.
         window.Closed += (_, _) =>
         {
             closed = true;
             palette.PropertyChanged -= PaletteChanged;
-            FeatureMounts.CoverPage(CoverId, false);
         };
     }
 
