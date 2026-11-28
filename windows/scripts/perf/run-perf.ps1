@@ -223,6 +223,10 @@ function Invoke-StartupLaunch {
         if ($trace) {
             foreach ($property in (Get-MosaicProperty $trace 'marks').PSObject.Properties) { $marks[$property.Name] = [double]$property.Value }
             $run['notes'] = Get-MosaicProperty $trace 'notes'
+            $spans = [ordered]@{}
+            $spanObject = Get-MosaicProperty $trace 'spans'
+            if ($spanObject) { foreach ($property in $spanObject.PSObject.Properties) { $spans[$property.Name] = [double]$property.Value } }
+            $run['spans'] = $spans
         }
         else {
             Add-Note 'Mosaic wrote no start-up trace (StartupTrace / MOSAIC_STARTUP_TRACE): in-app marks are missing.'
@@ -430,6 +434,10 @@ foreach ($name in @('firstRun', 'cold', 'warm', 'warmChromium')) {
     $markNames = @($scenarioRuns | ForEach-Object { @($_['marks'].Keys) } | Select-Object -Unique)
     foreach ($mark in $markNames) {
         Add-Metric "startup.$name.mark.$mark" @($scenarioRuns | ForEach-Object { if ($_['marks'].Contains($mark)) { $_['marks'][$mark] } })
+    }
+    $spanNames = @($scenarioRuns | ForEach-Object { if ($_.Contains('spans')) { @($_['spans'].Keys) } } | Select-Object -Unique)
+    foreach ($span in $spanNames) {
+        Add-Metric "startup.$name.span.$span" @($scenarioRuns | ForEach-Object { if ($_.Contains('spans') -and $_['spans'].Contains($span)) { $_['spans'][$span] } })
     }
 }
 

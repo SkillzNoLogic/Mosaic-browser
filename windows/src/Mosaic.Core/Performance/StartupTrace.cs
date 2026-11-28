@@ -63,6 +63,7 @@ public static class StartupTrace
     private static readonly Lock gate = new();
     private static readonly List<Entry> entries = new(16);
     private static readonly Dictionary<string, string> notes = [];
+    private static readonly Dictionary<string, double> spans = [];
     private static readonly Lock fileGate = new();
     private static long processStartTimestamp;   // Stopwatch ticks; 0 until first read
     private static DateTime processStartUtc;
@@ -84,6 +85,28 @@ public static class StartupTrace
             entries.Add(new Entry(name, now, Environment.CurrentManagedThreadId));
         }
         PersistSoon();
+    }
+
+    /// <summary>
+    /// Times a piece of start-up work: <c>using (StartupTrace.Span("hook.tabs")) Start();</c>.
+    /// Marks <c>&lt;name&gt;</c> when it starts and records its duration under <c>spans</c>.
+    /// </summary>
+    public static SpanScope Span(string name)
+    {
+        Mark(name);
+        return new SpanScope(name, Stopwatch.GetTimestamp());
+    }
+
+    /// <summary>Ends a <see cref="Span"/>; a struct, so timing costs no allocation.</summary>
+    public readonly struct SpanScope(string name, long started) : IDisposable
+    {
+        public void Dispose()
+        {
+            if (name is null) return;
+            var milliseconds = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+            lock (gate) spans.TryAdd(name, milliseconds);
+            PersistSoon();
+        }
     }
 
     /// <summary>Attaches a short fact to the trace (e.g. which engine loaded the first page). Last write wins.</summary>
@@ -129,7 +152,7 @@ public static class StartupTrace
 
     /// <summary>
     /// The <c>performance</c> object of the automation <c>dump</c>:
-    /// <c>{processStartUtc, uptimeMs, marks: {name: ms}, threads: {name: id}, notes: {…}, process: {…}, runtime: {…}}</c>.
+    /// <c>{processStartUtc, uptimeMs, marks: {name: ms}, threads: {name: id}, spans: {name: duration ms}, notes: {…}, process: {…}, runtime: {…}}</c>.
     /// </summary>
     public static JsonObject ToJson(bool includeProcess = true)
     {
@@ -141,9 +164,11 @@ public static class StartupTrace
             threads[mark.Name] = mark.ThreadId;
         }
         var noteObject = new JsonObject();
+        var spanObject = new JsonObject();
         lock (gate)
         {
             foreach (var (key, value) in notes) noteObject[key] = value;
+            foreach (var (key, value) in spans) spanObject[key] = Math.Round(value, 1);
         }
         var result = new JsonObject
         {
@@ -151,6 +176,7 @@ public static class StartupTrace
             ["uptimeMs"] = Math.Round(Uptime, 1),
             ["marks"] = marks,
             ["threads"] = threads,
+            ["spans"] = spanObject,
             ["notes"] = noteObject,
             ["runtime"] = RuntimeFacts(),
         };
@@ -312,6 +338,7 @@ public static class StartupTrace
         {
             entries.Clear();
             notes.Clear();
+            spans.Clear();
             Volatile.Write(ref traceFileRead, false);
             traceFile = null;
             writeVersion = 0;

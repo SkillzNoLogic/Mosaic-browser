@@ -189,3 +189,21 @@ public sealed class StartupProbeTests : IDisposable
         return Task.CompletedTask;
     });
 }
+
+[Collection(StartupTraceCollection.Name)]
+public sealed class StartupSpanTests : IDisposable
+{
+    public StartupSpanTests() => StartupTrace.Reset();
+
+    public void Dispose() => StartupTrace.Reset();
+
+    [Fact]
+    public void SpanMarksItsStartAndRecordsItsDuration()
+    {
+        using (StartupTrace.Span("hook.test")) Thread.Sleep(20);
+
+        Assert.True(StartupTrace.Has("hook.test"));
+        var duration = StartupTrace.ToJson(includeProcess: false)["spans"]!["hook.test"]!.GetValue<double>();
+        Assert.InRange(duration, 15, 5000);
+    }
+}
