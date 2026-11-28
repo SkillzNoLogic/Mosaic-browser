@@ -730,6 +730,24 @@ try {
     Save-Screenshot '2-chromium'
     Save-WindowTree '2-chromium'
 
+    Write-Host '==> 2a. Loading the page already shown keeps its title (Chromium)'
+    Invoke-SoftCheck 'Same page again' {
+        Invoke-Mosaic -Do 'navigate' -Value $pageUrl | Out-Null
+        Wait-MosaicState -Name '2a-same-page' -What "the title '$PageTitle' reported again after loading the same address" -Condition {
+            param($s)
+            $tab = Get-SelectedTab $s
+            (Get-MosaicProperty $tab 'engine') -eq 'chromium' -and (Get-MosaicProperty $tab 'loading') -eq $false -and (Get-MosaicProperty $tab 'title') -eq $PageTitle
+        } | Out-Null
+        Invoke-Mosaic -Do 'reload' | Out-Null
+        Start-Sleep -Milliseconds 500
+        Wait-MosaicState -Name '2a-reload' -What "the title '$PageTitle' kept after a reload" -Condition {
+            param($s)
+            $tab = Get-SelectedTab $s
+            (Get-MosaicProperty $tab 'loading') -eq $false -and (Get-MosaicProperty $tab 'title') -eq $PageTitle
+        } | Out-Null
+        Write-Host '    title kept after navigating to the same address and after a reload'
+    }
+
     Write-Host '==> 2b. A shortcut pressed in a Chromium page reaches Mosaic'
     Invoke-SoftCheck 'Shortcut from a Chromium page' -Informational {
         $before = @(Get-MosaicProperty $state 'tabs').Count

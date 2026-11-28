@@ -120,6 +120,11 @@ public sealed class WebView2Browser : IChromiumBrowser, IPageScriptHost
             };
             core.NavigationCompleted += (_, completed) =>
             {
+                // DocumentTitleChanged only fires when the title differs from the previous
+                // document's. Loading the page already shown (same address, reload) clears the
+                // tab's title in the model and then leaves it empty, so report it again here.
+                var title = core.DocumentTitle;
+                Raise(() => TitleChanged?.Invoke(title));
                 ReportLoadState(core, loading: false);
                 if (!completed.IsSuccess && completed.WebErrorStatus != CoreWebView2WebErrorStatus.OperationCanceled)
                 {
