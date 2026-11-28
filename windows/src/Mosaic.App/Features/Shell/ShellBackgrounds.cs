@@ -1,3 +1,4 @@
+using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Media;
 using Mosaic.Core.Shell;
 using Windows.Foundation;
@@ -17,6 +18,12 @@ public static class ShellBackgrounds
 {
     /// <summary>The canvas area's renderer (mesh, grain, strength): returns null to leave a spec to the shell.</summary>
     public static Func<BackgroundSpec, bool, Brush?>? Renderer { get; set; }
+
+    /// <summary>
+    /// The canvas area's element renderer (grain, Raw adaptation; e.g. its <c>GradientBackground</c>),
+    /// preferred over <see cref="Renderer"/> for the window background. Null leaves it to the brush.
+    /// </summary>
+    public static Func<BackgroundSpec, bool, UIElement?>? ElementRenderer { get; set; }
 
     public static Brush? Fill(BackgroundSpec spec, bool dark, bool translucent)
     {

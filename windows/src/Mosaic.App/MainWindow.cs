@@ -57,6 +57,7 @@ public sealed class MainWindow : Window
 
     private readonly BrowserModel model;
     private readonly BrowserSettings settings;
+    private readonly WebView2Engine chromium;
     private readonly Grid root = new();
     private readonly WindowMessages messages;
     private readonly UISettings uiSettings = new();
@@ -93,6 +94,15 @@ public sealed class MainWindow : Window
         overlapped = AppWindow.Presenter as OverlappedPresenter ?? OverlappedPresenter.Create();
         PlaceInitially();
 
+        // Shortcuts pressed in a Chromium page come back through the engine; which ones is the
+        // productivity area's shortcut manager's business (the user can change them).
+        this.chromium = chromium;
+        var shortcuts = model.Productivity.Shortcuts;
+        void ForwardShortcuts() => chromium.ForwardedShortcuts = [.. shortcuts.ActiveBindings.Select(binding => (binding.Combo.Key, binding.Combo.Modifiers))];
+        shortcuts.Changed += ForwardShortcuts;
+        ForwardShortcuts();
+        chromium.ShortcutPressed += (key, modifiers) => DispatchShortcut((VirtualKey)key, modifiers);
+
         var gecko = new GeckoWindowHost(Handle, messages, DispatcherQueue);
         if (geckoHostMode is { } mode) gecko.Mode = mode;
         ContentArea = new ContentArea(model, chromium, gecko, Handle);
@@ -113,6 +123,12 @@ public sealed class MainWindow : Window
         Closed += (_, _) => ShutDownBrowser();
     }
 
+    /// <summary>Which UI the window shows: "feature" (the shell area's), "basic" (none registered), or "fallback" (the registered shell threw; see <see cref="ShellError"/>).</summary>
+    public string ShellKind { get; private set; } = "basic";
+
+    /// <summary>Why the registered shell could not be created; null if it was (or none is registered).</summary>
+    public string? ShellError { get; private set; }
+
     /// <summary>The top-level window handle.</summary>
     public nint Handle { get; }
 
@@ -126,13 +142,38 @@ public sealed class MainWindow : Window
     public Grid Root => root;
 
     /// <summary>
-    /// The window's one entry for keyboard shortcuts (productivity's shortcut manager): called
-    /// for every key press, from Mosaic's own controls and, forwarded by WebView2, from Chromium
-    /// pages, before any control acts on it. Return true to consume the key. While it is set the
-    /// built-in v0.1 table (<see cref="Shortcuts"/>) is not consulted. Called on the UI thread
-    /// from inside the key event: do slow or re-entrant work later (WebView2 waits meanwhile).
+    /// Optional: called for every key press before any control acts on it, and for the
+    /// shortcuts pressed in Chromium pages. Return true to consume the key. Without it, keys in
+    /// Mosaic's own UI go to the productivity area's <c>KeyboardAccelerator</c>s on
+    /// <see cref="Root"/>, and keys from Chromium pages to its shortcut manager
+    /// (<c>ShortcutManager.Perform</c>), so there is one table. Called on the UI thread from
+    /// inside the key event: do slow or re-entrant work later.
     /// </summary>
     public Func<VirtualKey, ShortcutModifiers, bool>? KeyHandler { get; set; }
+
+    /// <summary>
+    /// The key combinations taken from inside Chromium pages, where they are otherwise the
+    /// page's (WebView2 does not pass them to the window). Follows the shortcut manager's active
+    /// bindings; whoever sets <see cref="KeyHandler"/> may set it. Applies to pages loaded afterwards.
+    /// </summary>
+    public IReadOnlyCollection<(VirtualKey Key, ShortcutModifiers Modifiers)> PageShortcuts
+    {
+        get => [.. chromium.ForwardedShortcuts.Select(pair => ((VirtualKey)pair.Key, pair.Modifiers))];
+        set => chromium.ForwardedShortcuts = [.. value.Select(pair => ((int)pair.Key, pair.Modifiers))];
+    }
+
+    /// <summary>Runs a shortcut that came from inside a Chromium page.</summary>
+    private void DispatchShortcut(VirtualKey key, ShortcutModifiers modifiers)
+    {
+        LastKey = $"{key} via page script";
+        if (KeyHandler is { } handler)
+        {
+            handler(key, modifiers);
+            return;
+        }
+        var combo = new Mosaic.Core.Productivity.KeyCombo((int)key, modifiers);
+        DispatcherQueue.TryEnqueue(() => model.Productivity.Shortcuts.Perform(combo));
+    }
 
     /// <summary>The window's messages, for areas that need one WinUI does not surface.</summary>
     public WindowMessages Messages => messages;
@@ -168,12 +209,16 @@ public sealed class MainWindow : Window
         {
             try
             {
-                return shell(model, this);
+                var composed = shell(model, this);
+                ShellKind = "feature";
+                return composed;
             }
             catch (Exception error)
             {
                 // The built-in UI keeps Mosaic usable if the shell cannot be built.
                 Trace.TraceError($"[MainWindow] The shell could not be created: {error}");
+                ShellError = $"{error.GetType().Name}: {error.Message} (at {error.StackTrace?.Split('\n').FirstOrDefault(line => line.Contains("Mosaic.App", StringComparison.Ordinal))?.Trim()})";
+                ShellKind = "fallback";
             }
         }
         return new BasicShell(model, this);
@@ -454,15 +499,7 @@ public sealed class MainWindow : Window
         if (Down(VirtualKey.Shift)) modifiers |= ShortcutModifiers.Shift;
         if (Down(VirtualKey.Menu)) modifiers |= ShortcutModifiers.Alt;
 
-        if (KeyHandler is { } handler)
-        {
-            if (handler(e.Key, modifiers)) e.Handled = true;
-            return;
-        }
-        if (Shortcuts.Match((int)e.Key, modifiers) is not { } command) return;
-        // Handled: neither a text box nor Chromium acts on the key as well.
-        e.Handled = true;
-        // Not from inside the handler: WebView2 waits while a forwarded key is being handled.
-        DispatcherQueue.TryEnqueue(() => model.Execute(command));
+        // Without a handler the productivity area's accelerators on Root take the key.
+        if (KeyHandler is { } handler && handler(e.Key, modifiers)) e.Handled = true;
     }
 }

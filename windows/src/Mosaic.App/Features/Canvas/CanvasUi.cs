@@ -5,7 +5,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Media;
 using Mosaic.App.Features.System;
-using Mosaic.Core.Canvas.Interim;
+using Mosaic.Core.Shell;
 using Windows.UI;
 
 namespace Mosaic.App.Features.Canvas;

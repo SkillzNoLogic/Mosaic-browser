@@ -4,6 +4,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.Web.WebView2.Core;
 using Mosaic.Core.Blocker;
 using Mosaic.Core.Browser;
+using Mosaic.Core.Productivity;
 
 namespace Mosaic.App.Chromium;
 
@@ -25,7 +26,7 @@ namespace Mosaic.App.Chromium;
 /// filter's settings check and, for web pages, one call into the engine.
 /// </para>
 /// </remarks>
-public sealed class WebView2Browser : IChromiumBrowser
+public sealed class WebView2Browser : IChromiumBrowser, IPageScriptHost
 {
     /// <summary>Status of the response a blocked request gets in place of the real one.</summary>
     private const int BlockedStatus = 403;
@@ -69,6 +70,28 @@ public sealed class WebView2Browser : IChromiumBrowser
     public event Action<string>? NewTabRequested;
     public event Action<int>? BlockedCountChanged;
     public event Action<string>? Failed;
+    public event Action<string, string>? NavigationFailed;
+
+    // ---- IPageScriptHost (productivity: reader view, page scripts) ----
+
+    public bool CanRunScripts => !isClosed && isReady && View.CoreWebView2 is not null;
+
+    public async Task<string?> ExecuteScriptAsync(string script)
+    {
+        if (!CanRunScripts || View.CoreWebView2 is not { } core) return null;
+        try
+        {
+            return await core.ExecuteScriptAsync(script);
+        }
+        catch (Exception error) when (error is COMException or InvalidOperationException or ArgumentException)
+        {
+            // The page navigated away or the browser closed while the script ran.
+            return null;
+        }
+    }
+
+    /// <summary>Strings the page posted (<c>chrome.webview.postMessage("…")</c>); objects are not passed on.</summary>
+    public event Action<string>? MessageReceived;
 
     /// <summary>Begins creating the browser. Call once, after <see cref="View"/> is in the window.</summary>
     public void Start() => _ = InitializeAsync();
@@ -99,7 +122,15 @@ public sealed class WebView2Browser : IChromiumBrowser
                 StartBlockedCountOver();
                 ReportLoadState(core, loading: true);
             };
-            core.NavigationCompleted += (_, _) => ReportLoadState(core, loading: false);
+            core.NavigationCompleted += (_, completed) =>
+            {
+                ReportLoadState(core, loading: false);
+                if (!completed.IsSuccess && completed.WebErrorStatus != CoreWebView2WebErrorStatus.OperationCanceled)
+                {
+                    var status = completed.WebErrorStatus.ToString();
+                    Raise(() => NavigationFailed?.Invoke(core.Source, status));
+                }
+            };
             core.HistoryChanged += (_, _) => ReportLoadState(core, isLoading);
             core.NewWindowRequested += (_, request) =>
             {
@@ -120,7 +151,11 @@ public sealed class WebView2Browser : IChromiumBrowser
             // Filters only apply to navigations that start after they are added.
             if (engine.RequestFilter is not null) WatchRequests(core, environment);
 
-            await Features.Privacy.ChromiumPrivacy.AttachAsync(core, IsPrivate); // privacy: HTTPS-only, tracking parameters, cosmetic filtering, cookies
+            WebView2Engine.RaiseCoreCreated(core);
+
+            // Mosaic's shortcuts, from inside the page (see WebView2Engine.ForwardedShortcuts).
+            core.WebMessageReceived += (_, message) => OnWebMessage(message);
+            await core.AddScriptToExecuteOnDocumentCreatedAsync(engine.ShortcutScript());
             if (isClosed) return;
 
             // Extensions have to be in the profile before the page loads to apply to it.
@@ -191,6 +226,46 @@ public sealed class WebView2Browser : IChromiumBrowser
             ReportLoadState(core, loading: false);
         }
     });
+
+    // ---- Shortcuts pressed in the page ----
+
+    private void OnWebMessage(CoreWebView2WebMessageReceivedEventArgs message)
+    {
+        if (isClosed) return;
+        if (MessageReceived is { } received)
+        {
+            string? text = null;
+            try
+            {
+                text = message.TryGetWebMessageAsString();
+            }
+            catch (Exception error) when (error is ArgumentException or COMException)
+            {
+                // Not a string (Mosaic's own shortcut messages are objects).
+            }
+            if (text is not null)
+            {
+                received(text);
+                return;
+            }
+        }
+        try
+        {
+            var json = System.Text.Json.Nodes.JsonNode.Parse(message.WebMessageAsJson);
+            if (json is not System.Text.Json.Nodes.JsonObject data
+                || (string?)data["mosaicShortcut"] != engine.ShortcutToken
+                || data["key"] is not { } keyNode) return;
+            var modifiers = ShortcutModifiers.None;
+            if (data["ctrl"]?.GetValue<bool>() == true) modifiers |= ShortcutModifiers.Control;
+            if (data["shift"]?.GetValue<bool>() == true) modifiers |= ShortcutModifiers.Shift;
+            if (data["alt"]?.GetValue<bool>() == true) modifiers |= ShortcutModifiers.Alt;
+            engine.RaiseShortcut(keyNode.GetValue<int>(), modifiers);
+        }
+        catch (Exception error) when (error is System.Text.Json.JsonException or InvalidOperationException or FormatException or COMException)
+        {
+            // Not one of Mosaic's messages (other areas' scripts post too).
+        }
+    }
 
     // ---- Content blocking ----
 
