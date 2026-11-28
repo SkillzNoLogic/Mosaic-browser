@@ -1,7 +1,7 @@
 using System.Text;
 using System.Text.Json.Nodes;
 using Mosaic.Core.Canvas;
-using Mosaic.Core.Canvas.Interim;
+using Mosaic.Core.Shell;
 
 namespace Mosaic.Core.Tests.Canvas;
 

@@ -373,6 +373,12 @@ public sealed class ShellRoot : Grid
             backgroundLayer.Background = null;
             return;
         }
+        if (ShellBackgrounds.ElementRenderer?.Invoke(spec, IsDark) is { } element)
+        {
+            backgroundLayer.Background = null;
+            backgroundLayer.Child = element;
+            return;
+        }
         if (ShellBackgrounds.Renderer?.Invoke(spec, IsDark) is { } custom)
         {
             backgroundLayer.Background = custom;

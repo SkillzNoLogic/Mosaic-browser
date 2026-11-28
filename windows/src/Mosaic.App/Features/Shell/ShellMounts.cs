@@ -56,7 +56,7 @@ internal static class ShellMounts
         Mosaic.Core.Productivity.ProductivityIntegration.OpenSettings = (model, category) => model.ShowSettings(category);
         Passwords.PasswordsMounts.OpenSettings = model => model.ShowSettings(SettingsCategory.Passwords);
         Library.LibraryMounts.OpenSearchSettings = model => model.ShowSettings(SettingsCategory.Search);
-        Mosaic.Core.Canvas.CanvasServices.HostFactory = model => new ShellCanvasHost(model.Mosaics);
+        Mosaic.Core.Canvas.CanvasServices.HostFactory = model => new Mosaic.Core.Canvas.MosaicStoreHost(model.Mosaics);
         ShellLibraryBridge.Wire();
         Mosaic.Core.Canvas.CanvasServices.ShowMosaicsSettings = model => model.ShowSettings(SettingsCategory.Mosaics);
         // Workspace backgrounds are keyed like macOS's (the workspace UUID, upper case).
