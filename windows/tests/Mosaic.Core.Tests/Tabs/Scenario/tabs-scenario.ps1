@@ -32,6 +32,8 @@ Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
 
 if (-not $ScriptsDirectory) { $ScriptsDirectory = Join-Path $PSScriptRoot '..\..\..\..\scripts' }
+$ScriptsDirectory = (Resolve-Path -LiteralPath $ScriptsDirectory).Path
+$AppPath = (Resolve-Path -LiteralPath $AppPath).Path
 Import-Module (Join-Path $ScriptsDirectory 'MosaicAutomation.psm1') -Force
 
 if (Test-Path -LiteralPath $OutputDirectory) { Remove-Item -LiteralPath $OutputDirectory -Recurse -Force }

@@ -8,6 +8,7 @@ using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Mosaic.Core.Browser;
+using Mosaic.Core.Productivity;
 using Mosaic.Core.Shell;
 using Mosaic.Core.Tabs;
 using Windows.Graphics.Imaging;
@@ -19,7 +20,7 @@ namespace Mosaic.App.Features.Tabs;
 /// <summary>
 /// Plugs the tabs area into the app: the Tabs &amp; Workspaces and Performance settings pages,
 /// the "workspaces" layout component, the overlay (tab search, duplicate-tab notice, crash
-/// recovery), and at startup the session restore, the keyboard shortcuts and the automation
+/// recovery), the tabs commands in the shortcut table, and at startup the session restore and the automation
 /// commands. Registering only stores delegates; the session is read after the window is up.
 /// </summary>
 internal static class TabsMounts
@@ -33,16 +34,50 @@ internal static class TabsMounts
         FeatureMounts.Components["verticalTabList"] = model => new VerticalTabList(model);
         FeatureMounts.Overlays.Add(("tabs", model => new TabsOverlay(model)));
         FeatureMounts.Startup.Add(("tabs", Start));
+        RegisterShortcuts();
+    }
+
+    /// <summary>
+    /// The tabs area's commands in the one shortcut table (productivity's
+    /// <see cref="ShortcutCommands"/>): customisable in Settings › Shortcuts, listed in the
+    /// command palette, and taken from Mosaic's own controls and from pages in both engines.
+    /// "Select Tab n" are replaced so they count the current workspace's tabs, skipping
+    /// collapsed groups. (Mute in Chromium is wired by the winui area: ChromiumAudioProvider.)
+    /// </summary>
+    private static void RegisterShortcuts()
+    {
+        const ShortcutModifiers CtrlAlt = ShortcutModifiers.Control | ShortcutModifiers.Alt;
+        static bool HasTab(BrowserModel model) => model.SelectedTab is not null;
+        ShortcutCommands.Register(new("History/Reopen Closed Tab", "Reopen Closed Tab", "History", KeyCombo.CtrlShift('T')), model => model.ReopenClosedTab());
+        ShortcutCommands.Register(new("History/Reopen All Tabs from Last Session", "Reopen All Tabs from Last Session", "History"),
+            model => model.RestorePreviousSession(), model => model.PreviousSession is not null);
+        ShortcutCommands.Register(new("Tab/Search Tabs…", "Search Tabs…", "Tab", KeyCombo.CtrlShift('A')), model => model.ToggleTabSearch());
+        for (var number = 1; number <= 8; number++)
+        {
+            var n = number;
+            ShortcutCommands.Register(new(ShortcutCommands.SelectTab(n), $"Select Tab {n}", "Tab", KeyCombo.Ctrl('0' + n)),
+                model => model.SelectTabNumber(n), model => model.NavigableTabs.Count >= n);
+        }
+        ShortcutCommands.Register(new(ShortcutCommands.SelectLastTab, "Select Last Tab", "Tab", KeyCombo.Ctrl('9')),
+            model => model.SelectTabNumber(9), model => model.NavigableTabs.Count > 0);
+        ShortcutCommands.Register(new("Tab/Pin Tab", "Pin or Unpin Tab", "Tab"), model => model.TogglePin(model.SelectedTab!), HasTab);
+        ShortcutCommands.Register(new("Tab/Duplicate Tab", "Duplicate Tab", "Tab"), model => model.Duplicate(model.SelectedTab!), HasTab);
+        ShortcutCommands.Register(new("Tab/Mute Tab", "Mute or Unmute Tab", "Tab"), model => model.ToggleMute(model.SelectedTab!), HasTab);
+        ShortcutCommands.Register(new("Tab/Unload Tab", "Unload Tab", "Tab"), model => _ = model.UnloadTabAsync(model.SelectedTab!), HasTab);
+        ShortcutCommands.Register(new("Tab/Unload Background Tabs", "Unload Background Tabs", "Tab"), model => _ = model.UnloadBackgroundTabsAsync());
+        ShortcutCommands.Register(new("Tab/Add Tab to New Group", "Add Tab to New Group", "Tab"), model => model.CreateGroup([model.SelectedTab!]), HasTab);
+        ShortcutCommands.Register(new("Tab/New Workspace", "New Workspace", "Tab", new KeyCombo('N', CtrlAlt)), model => model.CreateWorkspace());
+        ShortcutCommands.Register(new("Tab/Next Workspace", "Next Workspace", "Tab", new KeyCombo(KeyCombo.Right, CtrlAlt)),
+            model => model.SelectAdjacentWorkspace(1), model => model.Workspaces.Count > 1);
+        ShortcutCommands.Register(new("Tab/Previous Workspace", "Previous Workspace", "Tab", new KeyCombo(KeyCombo.Left, CtrlAlt)),
+            model => model.SelectAdjacentWorkspace(-1), model => model.Workspaces.Count > 1);
     }
 
     private static void Start(BrowserModel model, Window window)
     {
         TabsAutomation.Register();
-        // Mute and "playing audio" for Chromium tabs, through each tab's WebView2.
-        model.ChromiumAudioProvider = browser => browser is Mosaic.App.Chromium.WebView2Browser webView ? new WebView2Audio(webView.View) : null;
         AutomationRegistry.Register((m, command, value, output) =>
             command == "renderTabsView" ? RenderAsync(m, window, value, output) : Task.FromResult<AutomationReply?>(null));
-        AttachShortcuts(model, window);
         _ = StartTabsAsync(model);
     }
 
@@ -57,28 +92,6 @@ internal static class TabsMounts
             // The session is a convenience; Mosaic runs without it.
             model.Notice = $"Your tabs could not be restored: {error.Message}";
         }
-    }
-
-    /// <summary>
-    /// Ctrl+Shift+T, Ctrl+Shift+A, Ctrl+1…9 and the workspace keys, seen before any control the
-    /// way the window sees its own shortcuts: from Mosaic's controls and from Chromium pages (whose
-    /// accelerator keys WebView2 passes on). Keys pressed in a Gecko page come as agent events.
-    /// </summary>
-    private static void AttachShortcuts(BrowserModel model, Window window)
-    {
-        if (window.Content is not UIElement root) return;
-        root.AddHandler(UIElement.PreviewKeyDownEvent, new KeyEventHandler((_, e) =>
-        {
-            if (e.Handled || e.KeyStatus.WasKeyDown) return;
-            static bool Down(VirtualKey key) =>
-                InputKeyboardSource.GetKeyStateForCurrentThread(key).HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
-            if (Down(VirtualKey.LeftWindows) || Down(VirtualKey.RightWindows)) return;
-            var modifiers = ShortcutModifiers.None;
-            if (Down(VirtualKey.Control)) modifiers |= ShortcutModifiers.Control;
-            if (Down(VirtualKey.Shift)) modifiers |= ShortcutModifiers.Shift;
-            if (Down(VirtualKey.Menu)) modifiers |= ShortcutModifiers.Alt;
-            if (TabsShortcuts.Handle(model, (int)e.Key, modifiers)) e.Handled = true;
-        }), handledEventsToo: true);
     }
 
     /// <summary>
