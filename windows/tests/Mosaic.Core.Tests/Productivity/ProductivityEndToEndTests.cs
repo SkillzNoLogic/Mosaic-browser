@@ -98,7 +98,7 @@ public sealed class ProductivityEndToEndTests(ITestOutputHelper output) : IDispo
         return reply;
     }
 
-    private static string Shorten(string text) => text.Length > 400 ? text[..400] + "…" : text;
+    private static string Shorten(string text) => text.Length > 2500 ? text[..2500] + "…" : text;
 
     private static async Task<JsonObject> State() => (await Send("dump"))["state"]!.AsObject();
 
@@ -256,6 +256,8 @@ public sealed class ProductivityEndToEndTests(ITestOutputHelper output) : IDispo
     {
         using var server = new ArticleServer();
         await StartAppAsync();
+        // A Mosaic whose address field carries page buttons (Edge's): the reader button is in it.
+        await Ok("mosaic", "edge");
 
         // Gecko: its own reader view, judged and toggled through the agent.
         await Ok("engine", "gecko");
