@@ -16,6 +16,9 @@ internal static class PrivacyMounts
     /// <summary>The Chromium side, once started; the winui area's WebView2 hooks reach it through <see cref="ChromiumPrivacy"/>'s statics.</summary>
     internal static ChromiumPrivacy? Chromium { get; private set; }
 
+    /// <summary>The window's model, once started.</summary>
+    private static Mosaic.Core.Browser.BrowserModel? Model { get; set; }
+
     private static bool IsInPrivate(Microsoft.Web.WebView2.Core.CoreWebView2 core)
     {
         try
@@ -39,11 +42,18 @@ internal static class PrivacyMounts
         // the platform area's languages), and the privacy hooks on every tab's browser.
         Mosaic.App.Chromium.WebView2Engine.ConfigureEnvironment += options =>
             options.AdditionalBrowserArguments = ChromiumPrivacy.BrowserArguments(options.AdditionalBrowserArguments);
-        Mosaic.App.Chromium.WebView2Engine.CoreCreated += core => _ = ChromiumPrivacy.AttachAsync(core, IsInPrivate(core));
+        Mosaic.App.Chromium.WebView2Engine.CoreCreated += core =>
+        {
+            // Every Chromium browser, however it was created (new tab, engine switch): the
+            // blocker's V8 engine is built for the first one (its requests wait for it).
+            Model?.Blocker.EnsureEngine();
+            _ = ChromiumPrivacy.AttachAsync(core, IsInPrivate(core));
+        };
         ShellBridge.Show = (model, category) => model.ShowSettings(category);
         ShellBridge.Dismiss = model => model.DismissSettings();
         FeatureMounts.Startup.Add(("privacy", (model, window) =>
         {
+            Model = model;
             var handle = WinRT.Interop.WindowNative.GetWindowHandle(window);
             Chromium = new ChromiumPrivacy(
                 () => model.Privacy,

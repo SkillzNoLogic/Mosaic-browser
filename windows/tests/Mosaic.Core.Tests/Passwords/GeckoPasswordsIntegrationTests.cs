@@ -209,7 +209,14 @@ public sealed class GeckoPasswordsIntegrationTests : IDisposable
               }
               if (q.get("auto")) {
                 const [user, pass] = q.get("auto").split(":");
-                setTimeout(() => { u.value = user; p.value = pass; f.requestSubmit(); }, 8000);
+                let sent = false;
+                const go = () => { if (sent) return; sent = true; u.value = user; p.value = pass; f.requestSubmit(); };
+                // Signing in navigates away and would cancel the frames' own sign-ins, so it
+                // waits until both frames have loaded the page their form submitted to.
+                const frames = q.get("frame") ? 2 : 0;
+                let done = 0;
+                window.addEventListener("message", e => { if (e.data === "mosaic-frame-done" && ++done === frames) go(); });
+                setTimeout(go, frames ? 30000 : 2500);
               }
             </script>
             """;
@@ -258,6 +265,7 @@ public sealed class GeckoPasswordsIntegrationTests : IDisposable
                 {
                     "/login" => Login,
                     "/home" => "<!doctype html><title>Home</title>Signed in.",
+                    "/frame-submitted" => "<!doctype html><title>Done</title><script>parent.postMessage(\"mosaic-frame-done\", \"*\");</script>",
                     "/signup" => Signup,
                     "/frame" => Frame("eve"),
                     "/sameframe" => Frame("sam"),

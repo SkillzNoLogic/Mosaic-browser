@@ -242,6 +242,14 @@ jobs:
           }
           Write-Host "WebView2 runtime $version"
 
+      - name: Collect crash dumps of Mosaic (Windows Error Reporting)
+        run: |
+          $key = 'HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\Mosaic.exe'
+          New-Item -Path $key -Force | Out-Null
+          New-ItemProperty -Path $key -Name DumpFolder -PropertyType ExpandString -Value "$env:GITHUB_WORKSPACE\windows\artifacts\smoke-dumps" -Force | Out-Null
+          New-ItemProperty -Path $key -Name DumpType -PropertyType DWord -Value 1 -Force | Out-Null
+          New-ItemProperty -Path $key -Name DumpCount -PropertyType DWord -Value 5 -Force | Out-Null
+
       - name: Smoke test
         run: .\windows\scripts\smoke.ps1 -AppPath windows\publish\${{ matrix.rid }}\Mosaic.exe -OutputDirectory windows\artifacts\smoke
 
@@ -249,7 +257,10 @@ jobs:
         # Evidence that the fallback works; not a check of its own.
         if: always()
         continue-on-error: true
-        run: .\windows\scripts\smoke.ps1 -AppPath windows\publish\${{ matrix.rid }}\Mosaic.exe -OutputDirectory windows\artifacts\smoke\variant-owned -GeckoOnly -GeckoHostMode owned
+        run: |
+          .\windows\scripts\smoke.ps1 -AppPath windows\publish\${{ matrix.rid }}\Mosaic.exe -OutputDirectory windows\artifacts\smoke\variant-owned -GeckoOnly -GeckoHostMode owned
+          # For comparing Gecko's idle CPU by container (the page itself does not show in a plain one).
+          .\windows\scripts\smoke.ps1 -AppPath windows\publish\${{ matrix.rid }}\Mosaic.exe -OutputDirectory windows\artifacts\smoke\variant-plain -GeckoOnly -Container plain
 
       - name: Shell check (Mosaics, Settings, gallery)
         # The shell area's scenario (windows/scripts/shell-check.ps1); its screenshots and the
@@ -257,6 +268,23 @@ jobs:
         if: always()
         continue-on-error: true
         run: .\windows\scripts\shell-check.ps1 -AppPath windows\publish\${{ matrix.rid }}\Mosaic.exe -OutputDirectory windows\artifacts\smoke\shell
+
+      - name: Analyse crash dumps
+        # Stowed exceptions (0xc000027b) carry the original error and stack; !analyze shows them.
+        if: always()
+        continue-on-error: true
+        run: |
+          $dumps = @(Get-ChildItem -Path windows\artifacts\smoke-dumps -Filter *.dmp -ErrorAction SilentlyContinue)
+          if ($dumps.Count -eq 0) { Write-Host 'No crash dumps.'; return }
+          $arch = if ('${{ matrix.arch }}' -eq 'arm64') { 'arm64' } else { 'x64' }
+          $cdb = @("${env:ProgramFiles(x86)}\Windows Kits\10\Debuggers\$arch\cdb.exe", "${env:ProgramFiles(x86)}\Windows Kits\10\Debuggers\x64\cdb.exe") | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+          foreach ($dump in $dumps) {
+            Write-Host "::warning::Mosaic crashed: $($dump.Name)"
+            if (-not $cdb) { Write-Host 'cdb.exe not found on this runner.'; continue }
+            $env:_NT_SYMBOL_PATH = "srv*$env:RUNNER_TEMP\symbols*https://msdl.microsoft.com/download/symbols;$env:GITHUB_WORKSPACE\windows\publish\${{ matrix.rid }}"
+            & $cdb -z $dump.FullName -c '.symfix+; !analyze -v; .ecxr; kn 40; ~*kn 12; q' 2>&1 | Select-Object -First 400 | Out-File -FilePath "$($dump.FullName).txt" -Encoding utf8
+            Get-Content -LiteralPath "$($dump.FullName).txt" | Select-Object -First 250
+          }
 
       - name: Set up .NET 10 (for the end-to-end tests)
         if: always()
@@ -281,6 +309,7 @@ jobs:
           name: smoke-test-output-${{ matrix.arch }}
           path: |
             windows/artifacts/smoke
+            windows/artifacts/smoke-dumps
             !windows/artifacts/smoke/**/data/**
           if-no-files-found: warn
           retention-days: 7

@@ -377,6 +377,25 @@ function Save-Screenshot {
     }
 }
 
+function Measure-GeckoIdleCpu {
+    # CPU used by Gecko's processes (the browser and its children) over a few idle seconds, as a
+    # percentage of one core. Evidence for how the hosting mode affects an idle page.
+    param([int]$GeckoProcessId, [string]$DataDirectory, [int]$Seconds = 10)
+    $ids = @(Get-ProcessSnapshot -Roots @($GeckoProcessId) -DataDirectory $DataDirectory | Where-Object { $_.Name -eq 'firefox.exe' } | ForEach-Object { $_.Id })
+    function Get-CpuSeconds([int[]]$Ids) {
+        $total = 0.0
+        foreach ($id in $Ids) {
+            $process = Get-Process -Id $id -ErrorAction SilentlyContinue
+            if ($process) { $total += $process.TotalProcessorTime.TotalSeconds }
+        }
+        $total
+    }
+    $before = Get-CpuSeconds $ids
+    Start-Sleep -Seconds $Seconds
+    $after = Get-CpuSeconds $ids
+    [Math]::Round(100 * ($after - $before) / $Seconds, 1)
+}
+
 function Invoke-SoftCheck {
     # Runs a check whose failure is reported at the end without stopping the run. An
     # informational check only warns: for behaviour that is still being brought up.
@@ -569,6 +588,13 @@ function Save-EventLog {
             $text = ($events | Format-List TimeCreated, ProviderName, Id, Message | Out-String -Width 4096)
             Write-TextFile (Join-Path $OutputDirectory 'events.txt') $text
             Write-Host "    $($events.Count) error event(s) saved to events.txt"
+            # A crash of Mosaic itself, even after it answered "quit", is a failure.
+            $crashes = @($events | Where-Object { $_.ProviderName -eq 'Application Error' -and $_.Message -match 'Faulting application name: Mosaic\.exe' })
+            foreach ($crash in $crashes) {
+                $module = if ($crash.Message -match 'Faulting module name: ([^,\r\n]+)') { $Matches[1] } else { '?' }
+                $code = if ($crash.Message -match 'Exception code: (0x[0-9a-fA-F]+)') { $Matches[1] } else { '?' }
+                $script:SoftFailures += "Mosaic.exe crashed ($code in $module); see events.txt"
+            }
         }
     }
     catch {
@@ -683,6 +709,13 @@ try {
     }
     Save-Screenshot '1-gecko'
     Save-WindowTree '1-gecko'
+    try {
+        Start-Sleep -Seconds 4   # past the engine's activity window
+        $cpu = Measure-GeckoIdleCpu -GeckoProcessId ([int](Get-MosaicProperty $state 'geckoProcessId')) -DataDirectory $dataDirectory
+        Write-Host "    idle Gecko CPU ($GeckoHostMode, $Container container): $cpu% of one core"
+        Write-TextFile (Join-Path $OutputDirectory 'gecko-idle-cpu.txt') "$GeckoHostMode $Container $cpu`r`n"
+    }
+    catch { Write-Host "    (idle CPU not measured: $($_.Exception.Message))" }
 
     Write-Host '==> 1b. A page cover hides the Gecko page'
     Invoke-SoftCheck 'Page cover' {
@@ -729,6 +762,24 @@ try {
     Write-Host '    loaded'
     Save-Screenshot '2-chromium'
     Save-WindowTree '2-chromium'
+
+    Write-Host '==> 2a. Loading the page already shown keeps its title (Chromium)'
+    Invoke-SoftCheck 'Same page again' {
+        Invoke-Mosaic -Do 'navigate' -Value $pageUrl | Out-Null
+        Wait-MosaicState -Name '2a-same-page' -What "the title '$PageTitle' reported again after loading the same address" -Condition {
+            param($s)
+            $tab = Get-SelectedTab $s
+            (Get-MosaicProperty $tab 'engine') -eq 'chromium' -and (Get-MosaicProperty $tab 'loading') -eq $false -and (Get-MosaicProperty $tab 'title') -eq $PageTitle
+        } | Out-Null
+        Invoke-Mosaic -Do 'reload' | Out-Null
+        Start-Sleep -Milliseconds 500
+        Wait-MosaicState -Name '2a-reload' -What "the title '$PageTitle' kept after a reload" -Condition {
+            param($s)
+            $tab = Get-SelectedTab $s
+            (Get-MosaicProperty $tab 'loading') -eq $false -and (Get-MosaicProperty $tab 'title') -eq $PageTitle
+        } | Out-Null
+        Write-Host '    title kept after navigating to the same address and after a reload'
+    }
 
     Write-Host '==> 2b. A shortcut pressed in a Chromium page reaches Mosaic'
     Invoke-SoftCheck 'Shortcut from a Chromium page' -Informational {
@@ -885,6 +936,9 @@ try {
     }
     if (-not $script:App.WaitForExit(30000)) {
         throw 'Mosaic was still running 30 s after "quit".'
+    }
+    if ($script:App.ExitCode -ne 0) {
+        $script:SoftFailures += "Mosaic exited with code $($script:App.ExitCode) (0x$('{0:X8}' -f $script:App.ExitCode)) after quit"
     }
     $deadline = (Get-Date).AddSeconds(20)
     $survivors = @(Get-Survivors $snapshot)
