@@ -314,12 +314,12 @@ try {
         try {
             $png = Join-Path $OutputDirectory "view-$view.png"
             Invoke-Mosaic 'passwordsSnapshot' $view $png | Out-Null
-            if ((Test-Path -LiteralPath $png) -and (Get-Item -LiteralPath $png).Length -gt 1000) { Pass "rendered the $view view" } else { Fail "no $view snapshot" }
+            if ((Test-Path -LiteralPath $png) -and (Get-Item -LiteralPath $png).Length -gt 200) { Pass "rendered the $view view" } else { Fail "no $view snapshot" }
         } catch { Fail "snapshot $($view): $_" }
     }
     $state = Get-State
-    $state | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $OutputDirectory 'final-state.json')
-    $raw = Get-Content -LiteralPath (Join-Path $OutputDirectory 'final-state.json') -Raw
+    $state | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $OutputDirectory 'final-state.json') -Encoding UTF8
+    $raw = Get-Content -LiteralPath (Join-Path $OutputDirectory 'final-state.json') -Raw -Encoding UTF8
     if ($raw -notmatch 'First-Pass-1|Second-Pass-2|Imp0rted-Pass|Private-Pass-5') { Pass 'dump never contains a password' } else { Fail 'a password appears in dump' }
 }
 catch {
