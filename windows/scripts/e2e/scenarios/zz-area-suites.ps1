@@ -67,6 +67,15 @@ Register-Scenario -Area area-suites -Name 'canvas area: canvas-scenario.ps1' -No
         -Arguments @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$script`"", '-AppPath', "`"$((Get-E2EConfig).AppPath)`"", '-OutputDirectory', "`"$out`"")
 }
 
+Register-Scenario -Area area-suites -Name 'tabs area: tabs-scenario.ps1 (both engines)' -NoApp -Todo 'Groups and workspaces; session restore; sleeping tabs' -Body {
+    $script = [System.IO.Path]::GetFullPath((Join-Path (Get-E2EConfig).SiteDirectory '..\..\..\tests\Mosaic.Core.Tests\Tabs\Scenario\tabs-scenario.ps1'))
+    if (-not (Test-Path -LiteralPath $script)) { Skip-Pending "the tabs area's script is not in this build ($script)" }
+    $out = Join-Path (Get-E2EConfig).OutputDirectory 'areas\area-suites\tabs'
+    $arguments = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$script`"", '-AppPath', "`"$((Get-E2EConfig).AppPath)`"", '-OutputDirectory', "`"$out`"")
+    if ((Get-E2EConfig).GeckoExe) { $arguments += @('-GeckoExe', "`"$((Get-E2EConfig).GeckoExe)`"") }
+    Invoke-ExternalSuite -Name 'tabs' -FilePath (Get-Command powershell.exe).Source -Arguments $arguments
+}
+
 Register-Scenario -Area area-suites -Name 'downloads and system areas: their app end-to-end tests (dotnet test)' -NoApp -Todo 'Download manager for both engines: progress, pause/resume/cancel/retry, history, search' -Body {
     $dotnet = Get-Command dotnet -ErrorAction SilentlyContinue
     if (-not $dotnet) { Skip-Pending 'the .NET SDK is not installed here (the areas'' tests run with dotnet test)' }

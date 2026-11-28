@@ -142,7 +142,7 @@ Register-Scenario -Area tabs -Name 'duplicate-tab detection offers to switch' -T
 }
 
 Register-Scenario -Area tabs -Name 'session saved and restored after a restart (both engines)' -Tags smoke -Todo 'Session save and restore; crash recovery; private tabs never saved' -Body {
-    Invoke-Mosaic 'tabSetting' 'startup=restore' -AllowError | Out-Null
+    Invoke-Mosaic 'tabSetting' 'startup=previousSession' -AllowError | Out-Null
     Reset-Tabs
     $null = Open-TestPage '/page?title=Session%20Gecko' -Engine gecko -Title 'Session Gecko'
     $null = Open-TestPage '/page?title=Session%20Chromium' -Engine chromium -Title 'Session Chromium' -NewTab
