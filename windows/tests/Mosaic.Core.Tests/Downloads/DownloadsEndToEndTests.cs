@@ -293,7 +293,8 @@ public sealed class DownloadsEndToEndTests : IDisposable
         await Ok("downloadsSnapshot", snapshots);
         foreach (var suffix in new[] { "popover", "page", "settings", "button" })
         {
-            Assert.True(new FileInfo($"{snapshots}-{suffix}.png").Length > 1000, $"{suffix} snapshot");
+            // The idle button is one glyph in 60×44, a few hundred bytes of PNG.
+            Assert.True(new FileInfo($"{snapshots}-{suffix}.png").Length > (suffix == "button" ? 150 : 5000), $"{suffix} snapshot");
         }
 
         // The history file is written in the macOS format.

@@ -20,7 +20,8 @@ internal sealed class DownloadsPage : UserControl
     private const int PageSize = 200;
 
     private readonly DownloadManager downloads;
-    private readonly TextBlock savingTo = new() { Opacity = 0.7, TextTrimming = TextTrimming.CharacterEllipsis };
+    // Bounded, so a long folder path never pushes "Change…" out of sight.
+    private readonly TextBlock savingTo = new() { Opacity = 0.7, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 420 };
     private readonly TextBox search = new() { PlaceholderText = "Search downloads", Width = 260 };
     private readonly Button clear = new() { Content = "Clear list" };
     private readonly StackPanel list = new() { Spacing = 0 };
