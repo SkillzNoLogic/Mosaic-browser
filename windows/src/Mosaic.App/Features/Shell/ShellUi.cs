@@ -49,6 +49,17 @@ internal static class ShellUi
         });
     }
 
+    /// <summary>A context menu built the first time it is asked for (not at start-up).</summary>
+    public static void LazyContextMenu(UIElement element, Func<FlyoutBase> make)
+    {
+        element.ContextRequested += (_, e) =>
+        {
+            element.ContextFlyout ??= make();
+            element.ContextFlyout.ShowAt(element as FrameworkElement);
+            e.Handled = true;
+        };
+    }
+
     public static T Named<T>(this T element, string name, string? help = null) where T : FrameworkElement
     {
         AutomationProperties.SetName(element, name);

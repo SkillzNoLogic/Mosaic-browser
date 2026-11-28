@@ -60,6 +60,8 @@ public sealed class ShellRoot : Grid
     private string? backdropKind;
     private ShellComponents components;
     private string? appliedOverrides;
+    private FrameworkElement? currentCaptionRow;
+    private bool overlaysBuilt;
 
     public BrowserModel Model { get; }
     public Window Window { get; }
@@ -129,7 +131,6 @@ public sealed class ShellRoot : Grid
         Place(noticeHost, 2, MainColumn);
         Place(peekHost, 1, 0, rowSpan: 2, columnSpan: 5);
         peekHost.IsHitTestVisible = true;
-        BuildOverlays();
 
         titleRowHost.Name = "TitleRow";
         AutomationProperties.SetName(titleRowHost, "Title bar");
@@ -156,8 +157,14 @@ public sealed class ShellRoot : Grid
         };
         Loaded += (_, _) =>
         {
-            ScheduleRebuild();
+            // The chrome was built for the first frame already; rebuild only if the system's
+            // light/dark (now known) differs from the guess made before the window existed.
+            var scheme = SchemeOverride ?? EffectiveLayout.Appearance.ColorScheme;
+            if (scheme == ColorSchemePreference.System && (ActualTheme == ElementTheme.Dark) != IsDark) ScheduleRebuild();
+            else titleBar.Attach(currentCaptionRow ?? titleRowHost, Plan.CaptionRowHeight, Theme);
             UpdateOverlays();
+            // Other areas' overlays are not part of the first frame.
+            ShellUi.Later(DispatcherQueue, BuildOverlays, Microsoft.UI.Dispatching.DispatcherQueuePriority.Low);
         };
         KeyDown += OnKeyDown;
         AddAccelerators();
@@ -362,7 +369,8 @@ public sealed class ShellRoot : Grid
             return plan;
         }
         headerHost.Visibility = Visibility.Visible;
-        titleBar.Attach(captionRow, plan.CaptionRowHeight, Theme);
+        currentCaptionRow = captionRow;
+        if (IsLoaded) titleBar.Attach(captionRow, plan.CaptionRowHeight, Theme);
         return plan;
     }
 
@@ -610,6 +618,8 @@ public sealed class ShellRoot : Grid
 
     private void BuildOverlays()
     {
+        if (overlaysBuilt) return;
+        overlaysBuilt = true;
         var stack = new StackPanel { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Spacing = 8, Margin = new Thickness(12) };
         foreach (var (id, make) in FeatureMounts.Overlays)
         {

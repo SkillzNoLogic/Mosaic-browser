@@ -24,8 +24,8 @@ internal sealed class AddressField : Grid
     private readonly TextBox box;
     private readonly FontIcon icon;
     private readonly Border frame;
-    private readonly Popup popup;
-    private readonly ListView list;
+    private Popup? popup;
+    private ListView? list;
     private readonly AddressBarStyle style;
     private CancellationTokenSource? query;
     private bool settingText;
@@ -134,34 +134,6 @@ internal sealed class AddressField : Grid
         };
         Children.Add(frame);
 
-        list = new ListView
-        {
-            SelectionMode = ListViewSelectionMode.Single,
-            IsItemClickEnabled = true,
-            MaxHeight = 420,
-            Padding = new Thickness(4),
-        };
-        AutomationProperties.SetName(list, "Suggestions");
-        list.ItemClick += (_, e) =>
-        {
-            if (e.ClickedItem is FrameworkElement { Tag: AddressSuggestion s }) Open(s, inNewTab: false);
-        };
-        var panelBorder = new Border
-        {
-            Child = list,
-            Background = theme.Translucent
-                ? new AcrylicBrush { TintColor = theme.OverlayPanel.Color, TintOpacity = 0.75, FallbackColor = theme.OverlayPanel.Color }
-                : theme.OverlayPanel,
-            BorderBrush = theme.CardStroke,
-            BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(Math.Max(8, theme.CornerRadius)),
-            Shadow = new ThemeShadow(),
-            Translation = new global::System.Numerics.Vector3(0, 0, 24),
-        };
-        popup = new Popup { Child = panelBorder, IsLightDismissEnabled = false, ShouldConstrainToRootBounds = true };
-        popup.Opened += (_, _) => FeatureMounts.CoverPage("shell.suggestions", true);
-        popup.Closed += (_, _) => FeatureMounts.CoverPage("shell.suggestions", false);
-        Children.Add(popup);
 
         box.GotFocus += (_, _) =>
         {
@@ -205,6 +177,41 @@ internal sealed class AddressField : Grid
         };
     }
 
+    /// <summary>The suggestions popup, built when the first suggestions arrive (not at start-up).</summary>
+    private void EnsurePopup()
+    {
+        if (popup is not null) return;
+        var theme = shell.Theme;
+        list = new ListView
+        {
+            SelectionMode = ListViewSelectionMode.Single,
+            IsItemClickEnabled = true,
+            MaxHeight = 420,
+            Padding = new Thickness(4),
+        };
+        AutomationProperties.SetName(list, "Suggestions");
+        list.ItemClick += (_, e) =>
+        {
+            if (e.ClickedItem is FrameworkElement { Tag: AddressSuggestion s }) Open(s, inNewTab: false);
+        };
+        var panelBorder = new Border
+        {
+            Child = list,
+            Background = theme.Translucent
+                ? new AcrylicBrush { TintColor = theme.OverlayPanel.Color, TintOpacity = 0.75, FallbackColor = theme.OverlayPanel.Color }
+                : theme.OverlayPanel,
+            BorderBrush = theme.CardStroke,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(Math.Max(8, theme.CornerRadius)),
+            Shadow = new ThemeShadow(),
+            Translation = new global::System.Numerics.Vector3(0, 0, 24),
+        };
+        popup = new Popup { Child = panelBorder, IsLightDismissEnabled = false, ShouldConstrainToRootBounds = true };
+        popup.Opened += (_, _) => FeatureMounts.CoverPage("shell.suggestions", true);
+        popup.Closed += (_, _) => FeatureMounts.CoverPage("shell.suggestions", false);
+        Children.Add(popup);
+    }
+
     /// <summary>Gives the field keyboard focus (Ctrl+L, Alt+D, F6, a new tab).</summary>
     public void FocusField()
     {
@@ -241,7 +248,7 @@ internal sealed class AddressField : Grid
         {
             case VirtualKey.Enter:
                 e.Handled = true;
-                if (popup.IsOpen && list.SelectedItem is FrameworkElement { Tag: AddressSuggestion s }) Open(s, alt);
+                if (popup is { IsOpen: true } && list?.SelectedItem is FrameworkElement { Tag: AddressSuggestion s }) Open(s, alt);
                 else if (box.Text.Trim().Length > 0)
                 {
                     var text = box.Text;
@@ -252,7 +259,7 @@ internal sealed class AddressField : Grid
                 break;
             case VirtualKey.Escape:
                 e.Handled = true;
-                if (popup.IsOpen)
+                if (popup is { IsOpen: true })
                 {
                     Close();
                 }
@@ -264,11 +271,11 @@ internal sealed class AddressField : Grid
                     Model.FocusContent();
                 }
                 break;
-            case VirtualKey.Down when popup.IsOpen:
+            case VirtualKey.Down when popup is { IsOpen: true } && list is not null:
                 e.Handled = true;
                 list.SelectedIndex = Math.Min(list.Items.Count - 1, list.SelectedIndex + 1);
                 break;
-            case VirtualKey.Up when popup.IsOpen:
+            case VirtualKey.Up when popup is { IsOpen: true } && list is not null:
                 e.Handled = true;
                 list.SelectedIndex = Math.Max(-1, list.SelectedIndex - 1);
                 break;
@@ -309,6 +316,8 @@ internal sealed class AddressField : Grid
 
     private void Show(IReadOnlyList<AddressSuggestion> rows)
     {
+        EnsurePopup();
+        var list = this.list!;
         list.Items.Clear();
         var theme = shell.Theme;
         foreach (var row in rows.Take(10))
@@ -334,11 +343,12 @@ internal sealed class AddressField : Grid
             return;
         }
         PlacePopup();
-        popup.IsOpen = true;
+        popup!.IsOpen = true;
     }
 
     private void PlacePopup()
     {
+        if (popup is null) return;
         if (popup.Child is FrameworkElement panel)
         {
             panel.Width = Math.Max(ActualWidth, 360);
@@ -350,7 +360,7 @@ internal sealed class AddressField : Grid
     private void Close()
     {
         query?.Cancel();
-        popup.IsOpen = false;
+        if (popup is not null) popup.IsOpen = false;
     }
 
     public AddressBarStyle Style => style;
