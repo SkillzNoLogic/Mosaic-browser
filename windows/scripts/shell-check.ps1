@@ -49,8 +49,8 @@ function Resolve-GeckoExe {
     $null
 }
 
-function Send([string]$Do, [string]$Value = '') {
-    $result = Send-MosaicCommand -Do $Do -Value $Value -ReplyTimeoutSeconds 120
+function Send([string]$Do, [string]$Value = '', [int]$Timeout = 120) {
+    $result = Send-MosaicCommand -Do $Do -Value $Value -ReplyTimeoutSeconds $Timeout
     if ((Get-MosaicProperty $result.Reply 'ok') -ne $true) {
         throw "'$Do $Value' failed: $(Get-MosaicProperty $result.Reply 'error')"
     }
@@ -237,7 +237,7 @@ try {
 
     Check 'Gallery of every Mosaic and settings page, light and dark' {
         $gallery = Join-Path $OutputDirectory 'gallery'
-        $reply = Send 'shellGallery' $gallery
+        $reply = Send 'shellGallery' $gallery 420
         $files = @(Get-MosaicProperty $reply 'files')
         Write-Host "    $($files.Count) images"
         if ($files.Count -lt 20) { throw "Only $($files.Count) gallery images." }

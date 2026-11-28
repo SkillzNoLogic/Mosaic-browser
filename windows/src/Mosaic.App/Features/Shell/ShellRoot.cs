@@ -206,7 +206,7 @@ public sealed class ShellRoot : Grid
         addressFields.Clear();
         menuButton = null;
 
-        var plan = new ShellPlan(layout, settings.ShowsHomeButton, Model.IsSidebarVisible, Theme.Metrics);
+        var plan = new ShellPlan(layout, settings.ShowsHomeButton, Model.IsSidebarVisibleFor(layout), Theme.Metrics);
         ApplyBackdrop(plan);
         ApplyBackground(layout);
 
