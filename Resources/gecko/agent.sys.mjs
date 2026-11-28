@@ -88,7 +88,19 @@ const blocker = {
   observing: false,
   /** Requests blocked since each tab's current page started loading. */
   blocked: new WeakMap(),
+  /**
+   * Set by `beginBlocker` until the first engine is ready: tabs' requests are suspended
+   * (`held`) rather than let through, and decided once it is. Pages themselves load at once.
+   * Never set on macOS, which waits for `configureBlocker` before loading pages.
+   */
+  holding: false,
+  held: [],
+  heldCosmetic: [],
+  holdTimer: null,
 };
+
+/** The longest a request waits for the engine; after this it goes through unfiltered. */
+const HOLD_LIMIT_MS = 20000;
 
 function isAllowlisted(hostname) {
   let host = hostname.startsWith("www.") ? hostname.slice(4) : hostname;
@@ -127,25 +139,80 @@ function onHttpRequest(subject) {
       privacyResetBlocked(tab); // privacy area: blocker dashboard
       return;
     }
-    if (!blocker.enabled || blocker.engine === null) {
+    if (!blocker.enabled) {
       return;
     }
-    const page = browser.currentURI;
-    if (!page || !page.schemeIs("http") && !page.schemeIs("https")) {
+    if (blocker.engine === null) {
+      // Gecko has started and its engine is still compiling (beginBlocker): wait for it.
+      if (blocker.holding) {
+        holdRequest(channel, tab, browser, request.finalURL, type);
+      }
       return;
     }
-    if (isAllowlisted(page.host)) {
-      return;
-    }
-    if (blocker.engine.match(request.finalURL, page.spec, type) !== 1) {
-      return;
-    }
-    channel.cancel(Cr.NS_ERROR_ABORT);
-    blocker.blocked.set(tab, (blocker.blocked.get(tab) ?? 0) + 1);
-    privacyNoteBlocked(tab, request.finalURL, type, page.spec); // privacy area: blocker dashboard
+    filterRequest(channel, tab, browser, request.finalURL, type);
   } catch (error) {
     // A request the blocker cannot classify is let through.
     console.error("Mosaic blocker:", error);
+  }
+}
+
+/** Puts one request of a tab to the engine and cancels it if a filter blocks it. */
+function filterRequest(channel, tab, browser, url, type) {
+  const page = browser.currentURI;
+  if (!page || !page.schemeIs("http") && !page.schemeIs("https")) {
+    return;
+  }
+  if (isAllowlisted(page.host)) {
+    return;
+  }
+  if (blocker.engine.match(url, page.spec, type) !== 1) {
+    return;
+  }
+  channel.cancel(Cr.NS_ERROR_ABORT);
+  blocker.blocked.set(tab, (blocker.blocked.get(tab) ?? 0) + 1);
+  privacyNoteBlocked(tab, url, type, page.spec); // privacy area: blocker dashboard
+}
+
+/** Suspends a request until the engine is ready (see `blocker.holding`). */
+function holdRequest(channel, tab, browser, url, type) {
+  try {
+    channel.suspend();
+  } catch (_) {
+    return; // cannot be held: it goes through
+  }
+  blocker.held.push({ channel, tab, browser, url, type });
+  if (!blocker.holdTimer) {
+    const { setTimeout } = ChromeUtils.importESModule("resource://gre/modules/Timer.sys.mjs");
+    blocker.holdTimer = setTimeout(releaseHeld, HOLD_LIMIT_MS);
+  }
+}
+
+/** Ends holding: decides every held request with the engine (if there is one) and resumes it. */
+function releaseHeld() {
+  blocker.holding = false;
+  if (blocker.holdTimer) {
+    const { clearTimeout } = ChromeUtils.importESModule("resource://gre/modules/Timer.sys.mjs");
+    clearTimeout(blocker.holdTimer);
+    blocker.holdTimer = null;
+  }
+  const held = blocker.held;
+  blocker.held = [];
+  for (const entry of held) {
+    try {
+      if (blocker.enabled && blocker.engine !== null && entry.tab.isConnected) {
+        filterRequest(entry.channel, entry.tab, entry.browser, entry.url, entry.type);
+      }
+    } catch (error) {
+      console.error("Mosaic blocker:", error);
+    }
+    try {
+      entry.channel.resume();
+    } catch (_) {}
+  }
+  const cosmetic = blocker.heldCosmetic;
+  blocker.heldCosmetic = [];
+  for (const message of cosmetic) {
+    onCosmeticRequest(message);
   }
 }
 
@@ -1104,7 +1171,36 @@ export const Agent = {
    *   listPaths       filter list files
    * Returns the number of network filters in effect.
    */
+  /**
+   * Windows: called as soon as Gecko has started, before `configureBlocker` (which takes a few
+   * seconds to compile the lists). Until the first engine is ready, tabs' requests are held
+   * instead of let through, so pages can start loading at once and are still filtered.
+   */
+  beginBlocker(enabled, allowlist) {
+    blocker.enabled = !!enabled;
+    blocker.allowlist = new Set(allowlist);
+    if (blocker.engine === null) {
+      blocker.holding = true;
+    }
+    if (!blocker.observing) {
+      Services.obs.addObserver(onHttpRequest, "http-on-modify-request");
+      blocker.observing = true;
+    }
+    return "true";
+  },
+
   async configureBlocker(bundlePath, suffixListPath, listPaths, enabled, allowlist) {
+    try {
+      return await this.loadBlocker(bundlePath, suffixListPath, listPaths, enabled, allowlist);
+    } finally {
+      // Held requests are decided by the new engine, or let through if it did not load.
+      if (blocker.holding || blocker.held.length || blocker.heldCosmetic.length) {
+        releaseHeld();
+      }
+    }
+  },
+
+  async loadBlocker(bundlePath, suffixListPath, listPaths, enabled, allowlist) {
     blocker.enabled = !!enabled;
     blocker.allowlist = new Set(allowlist);
 
@@ -2171,6 +2267,10 @@ function topHostname(data) {
 }
 
 function onCosmeticRequest(message) {
+  if (blocker.engine === null && blocker.holding && blocker.enabled && privacy.cosmeticEnabled) {
+    blocker.heldCosmetic.push(message); // answered once the engine is ready (releaseHeld)
+    return;
+  }
   const data = message.data;
   const reply = { id: data.id, generic: false, css: "", genericCSS: "" };
   try {

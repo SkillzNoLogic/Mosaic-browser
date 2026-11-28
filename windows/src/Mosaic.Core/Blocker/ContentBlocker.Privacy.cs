@@ -82,7 +82,14 @@ public sealed partial class ContentBlocker
     {
         _ = Options;
         if (status == BlockerStatus.Unavailable || isShutDown) return;
-        if (store.MissingLists().Count > 0) _ = DownloadMissingListsAsync();
+        _ = FetchMissingListsAsync();
+    }
+
+    private async Task FetchMissingListsAsync()
+    {
+        await Starting;
+        if (isShutDown || status == BlockerStatus.Unavailable) return;
+        if ((await Task.Run(() => store.MissingLists().Count)) > 0) await DownloadMissingListsAsync();
     }
 
     /// <summary>Downloads enabled lists that are not on disk yet, then rebuilds both engines.</summary>
@@ -104,6 +111,35 @@ public sealed partial class ContentBlocker
             IsUpdating = false;
         }
     }
+
+    /// <summary>
+    /// Gecko has just started (its <c>OnStarted</c>): tells the agent to hold tabs' requests
+    /// (not their pages) until its engine is ready, then compiles the lists there in the
+    /// background. So the first Mozilla page starts loading at once instead of after the
+    /// compile, and is still filtered from its first sub-resource on. Use
+    /// <see cref="ConfigureGeckoAsync"/> to wait for the compile itself.
+    /// </summary>
+    public async Task BeginGeckoAsync()
+    {
+        if (status == BlockerStatus.Unavailable || gecko.Status != Gecko.GeckoStatus.Running) return;
+        try
+        {
+            await gecko.CallAsync("beginBlocker", settings.IsEnabled, new System.Text.Json.Nodes.JsonArray(
+                [.. settings.Allowlist.Order(StringComparer.Ordinal).Select(site => (System.Text.Json.Nodes.JsonNode)System.Text.Json.Nodes.JsonValue.Create(site))]));
+        }
+        catch (Exception error)
+        {
+            // An older agent without beginBlocker: the page simply loads unfiltered until the compile is done.
+            Trace.WriteLine($"[Blocker] Gecko could not hold requests for the blocker: {error.Message}");
+        }
+        GeckoConfiguring = ConfigureGeckoAsync();
+    }
+
+    /// <summary>The compile <see cref="BeginGeckoAsync"/> started; tests wait on it.</summary>
+    internal Task GeckoConfiguring { get; private set; } = Task.CompletedTask;
+
+    /// <summary>Builds the V8 engine if it was not built yet and waits for it (automation, settings).</summary>
+    public Task EnsureEngineAsync() => Building;
 
     /// <summary>Recompiles the lists on disk (and the user's filters) into both engines.</summary>
     public async Task RebuildBothEnginesAsync()
@@ -148,7 +184,11 @@ public sealed partial class ContentBlocker
     // ---- My filters ----
 
     /// <summary>Checks filters with uBO's parser. Empty until the engine has loaded.</summary>
-    public IReadOnlyList<FilterCheck> Validate(string filters) => Filter.Engine?.Validate(filters) ?? [];
+    public IReadOnlyList<FilterCheck> Validate(string filters)
+    {
+        EnsureEngine();
+        return Filter.Engine?.Validate(filters) ?? [];
+    }
 
     /// <summary>Saves the user's filters and rebuilds both engines with them.</summary>
     /// <exception cref="IOException">The file cannot be written (the message is presentable).</exception>

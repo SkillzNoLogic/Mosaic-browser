@@ -215,17 +215,17 @@ try {
         "settings: $($state.privacy.settings | ConvertTo-Json -Compress)"
     }
 
-    Check 'the blocker engine is ready' {
-        $state = Wait-For 'the content blocker to load' { param($s) $s.blocker.status -eq 'ready' } 120
-        "status: $($state.blocker.status), filters: $($state.blocker.filters)"
-    }
-
     Check 'My filters are validated with uBO''s parser' {
         $reply = Invoke-Mosaic -Do 'privacy.validate' -Value '||good.example^\n127.0.0.1##.ok\n##[[[broken\n||bad^$bogusoption'
         $kinds = @($reply.result | ForEach-Object { $_.kind })
         Assert-That ($kinds.Count -eq 4) "expected 4 checks, got $($kinds -join ',')"
         Assert-That ($kinds[0] -eq 'network' -and $kinds[1] -eq 'cosmetic' -and $kinds[2] -eq 'error' -and $kinds[3] -eq 'error') "kinds: $($kinds -join ',')"
         $kinds -join ','
+    }
+
+    Check 'the blocker engine is ready (built on demand by validation)' {
+        $state = Wait-For 'the content blocker to load' { param($s) $s.blocker.status -eq 'ready' } 120
+        "status: $($state.blocker.status), filters: $($state.blocker.filters)"
     }
 
     Check 'My filters compile into the engines' {

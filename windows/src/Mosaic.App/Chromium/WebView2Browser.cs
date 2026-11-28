@@ -298,6 +298,7 @@ public sealed class WebView2Browser : IChromiumBrowser, IPageScriptHost
             // The page's own document is never blocked. Its request is the one the latest
             // top-level navigation announced; any other document is a frame inside the page.
             if (context == CoreWebView2WebResourceContext.Document && DocumentKey(url) == navigationKey) return;
+            if (filter.EngineReady is { IsCompleted: false } ready) { _ = DecideWhenReadyAsync(request, environment, filter, ready, url, documentUrl, WebRequestType(context)); return; } // privacy: the engine is built on the first Chromium tab; its first requests wait for it
             if (!filter.ShouldBlock(url, documentUrl, WebRequestType(context))) return;
 
             request.Response = environment.CreateWebResourceResponse(null, BlockedStatus, "Blocked by Mosaic", "");
@@ -309,6 +310,39 @@ public sealed class WebView2Browser : IChromiumBrowser, IPageScriptHost
         }
         blockedCount++;
         Raise(() => BlockedCountChanged?.Invoke(blockedCount));
+    }
+
+    /// <summary>
+    /// privacy: holds a request (WebView2 deferral) until the blocker's engine, built on the first
+    /// Chromium tab, is in charge, then decides it as usual. At most 10 s; then it goes through.
+    /// </summary>
+    private async Task DecideWhenReadyAsync(CoreWebView2WebResourceRequestedEventArgs request, CoreWebView2Environment environment,
+        RequestFilter filter, Task ready, string url, string page, string type)
+    {
+        Windows.Foundation.Deferral? deferral = null;
+        try
+        {
+            deferral = request.GetDeferral();
+            await Task.WhenAny(ready, Task.Delay(TimeSpan.FromSeconds(10)));
+            if (isClosed || !filter.ShouldBlock(url, page, type)) return;
+            request.Response = environment.CreateWebResourceResponse(null, BlockedStatus, "Blocked by Mosaic", "");
+            blockedCount++;
+            Raise(() => BlockedCountChanged?.Invoke(blockedCount));
+        }
+        catch (COMException)
+        {
+            // The browser went away while the request waited.
+        }
+        finally
+        {
+            try
+            {
+                deferral?.Complete();
+            }
+            catch (COMException)
+            {
+            }
+        }
     }
 
     private void StartBlockedCountOver()

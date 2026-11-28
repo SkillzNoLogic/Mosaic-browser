@@ -31,6 +31,8 @@ public sealed class GeckoPrivacyIntegrationTests : IDisposable
         profile.Dispose();
     }
 
+    internal static string AgentFolder => AgentDirectory;
+
     private static string AgentDirectory
     {
         get
@@ -147,6 +149,79 @@ public sealed class GeckoPrivacyIntegrationTests : IDisposable
             var summary = await privacy.ClearBrowsingDataAsync(new HashSet<BrowsingDataKind> { BrowsingDataKind.History, BrowsingDataKind.Cache }, BrowsingDataTimeRange.LastHour, new BrowsingDataRegistry());
             Assert.Contains("Mozilla", summary);
             Assert.DoesNotContain("next starts", summary);
+        }
+        finally
+        {
+            blocker.Shutdown();
+        }
+    }
+}
+
+public sealed class GeckoBlockerHoldIntegrationTests : IDisposable
+{
+    private readonly TemporaryDirectory profile = new();
+    private GeckoEngine? engine;
+
+    public void Dispose()
+    {
+        engine?.StopAndWait(TimeSpan.FromSeconds(5));
+        profile.Dispose();
+    }
+
+    /// <summary>
+    /// What the model does at Gecko's start (<see cref="ContentBlocker.BeginGeckoAsync"/>): Gecko is
+    /// ready long before uBO's lists are compiled in it, the first page is opened at once, and
+    /// its ad script and decoys are still blocked and hidden (held until the engine is ready).
+    /// </summary>
+    [GeckoBlockerFact]
+    public async Task TheFirstPageLoadsWhileTheListsCompileAndIsStillFiltered()
+    {
+        using var server = new PrivacyTestServer();
+        var lists = profile.File(Path.Combine("Blocker", "Lists"));
+        Directory.CreateDirectory(lists);
+        new FilterListStore(lists, []).SaveUserFilters("##.mosaic-generic-ad\n127.0.0.1##.mosaic-site-ad");
+        engine = new GeckoEngine(new GeckoEngineOptions
+        {
+            ProfileDirectory = profile.File("profile"),
+            AgentDirectory = GeckoPrivacyIntegrationTests.AgentFolder,
+            Runtime = GeckoRuntime.Locate(),
+            ExtraArguments = ["--headless"],
+            PollInterval = TimeSpan.FromMilliseconds(50),
+        });
+        var blocker = new ContentBlocker(engine, new BrowserSettings(profile.File("settings.json")), new ContentBlockerOptions
+        {
+            ResourcesDirectory = UBlockBundle.Directory!,
+            ListsDirectory = lists,
+            RefreshDelay = TimeSpan.FromDays(1),
+        });
+        var privacy = new PrivacyController(engine, blocker, profile.File("privacy.json"));
+        try
+        {
+            blocker.Start();
+            await blocker.Starting;
+            engine.OnStarted = blocker.BeginGeckoAsync;
+            privacy.Start(null);
+            var clock = Stopwatch.StartNew();
+            await engine.StartAsync();
+            var started = clock.Elapsed;
+            var id = (await engine.CallAsync("openTab", server.Url, true))!.GetValue<int>();
+            var compiling = !blocker.GeckoConfiguring.IsCompleted;
+
+            var title = "";
+            while (!title.StartsWith("cosmetic:", StringComparison.Ordinal))
+            {
+                Assert.True(clock.Elapsed < TimeSpan.FromSeconds(60), $"the page never reported its cosmetic state (title \"{title}\")");
+                await Task.Delay(100);
+                title = (await engine.CallAsync("pageStatus", id))?["title"]?.GetValue<string>() ?? "";
+            }
+            await blocker.GeckoConfiguring;
+            var compiled = clock.Elapsed;
+            Assert.Equal("cosmetic:hidden,hidden", title);
+            var blocked = await blocker.BlockedRequestsAsync(new BrowserTab(EngineKind.Gecko) { GeckoId = id });
+            Assert.Contains(blocked, request => request.Url == PrivacyTestServer.AdScript);
+            Assert.Equal(BlockerStatus.Ready, blocker.Status);   // from Gecko's engine: no V8 engine was built
+            Assert.Null(blocker.Filter.Engine);
+            Console.WriteLine($"Gecko started (OnStarted included) in {started.TotalMilliseconds:F0} ms; page opened while compiling: {compiling}; lists compiled at {compiled.TotalMilliseconds:F0} ms");
         }
         finally
         {
