@@ -14,9 +14,13 @@ Register-Scenario -Area privacy -Name 'private tab: in memory only, nothing on d
         Reset-Tabs -Engine $engine
         Invoke-Mosaic 'privacy.newPrivateTab' (Get-TestUrl "/setcookie?name=e2eprivate&value=$token&title=Private%20$token") | Out-Null
         $state = Wait-State 'the private tab loaded' -TimeoutSeconds (Get-E2EConfig).LoadSeconds -Condition { param($s) (Get-Field (Get-SelectedTab $s) 'title') -eq "Private $token" }
-        if ((Get-Field (Get-SelectedTab $state) 'engine') -ne $engine) {
-            Invoke-Mosaic 'engine' $engine | Out-Null
-            $state = Wait-State "the private tab on $engine" -TimeoutSeconds (Get-E2EConfig).LoadSeconds -Condition { param($s) Test-TabShows (Get-SelectedTab $s) -Title "Private $token" -Engine $engine }
+        if ($engine -eq 'gecko') {
+            # As on macOS, private tabs are Chromium-only: asking to move one to Mozilla is refused
+            # with a notice and the tab stays private on Chromium (privacy area, by design).
+            Invoke-Mosaic 'engine' 'gecko' -AllowError | Out-Null
+            Start-Sleep -Seconds 3
+            $state = Get-MosaicState
+            Assert-Equal 'chromium' (Get-Field (Get-SelectedTab $state) 'engine') 'a private tab stays on Chromium'
         }
         $null = Get-Privacy $state
         $index = Get-SelectedIndex $state
