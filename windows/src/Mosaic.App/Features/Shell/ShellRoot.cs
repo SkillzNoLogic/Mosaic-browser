@@ -642,6 +642,7 @@ public sealed class ShellRoot : Grid
         }
         switch (e.PropertyName)
         {
+            case nameof(BrowserModel.SettingsQuery) when Model.SettingsPage is not null:
             case nameof(BrowserModel.SettingsPage):
             case nameof(BrowserModel.SelectedTab):
             case nameof(BrowserModel.AddressText):
