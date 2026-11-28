@@ -97,6 +97,13 @@ internal sealed class PrivacyFixture : IDisposable
         };
     }
 
+    /// <summary>Starts the privacy area with the fake Chromium side, keeping the real library and downloads (real profile paths) out of clearing.</summary>
+    public void Start()
+    {
+        Model.StartPrivacy(ChromiumPrivacy);
+        Model.Privacy.ModelClearers = () => [];
+    }
+
     public string File(string name) => root.File(name);
 
     public void Dispose() => root.Dispose();
@@ -158,6 +165,19 @@ public sealed class PrivateTabTests : IDisposable
     }
 
     [Fact]
+    public void OtherAreasLearnWhichTabsArePrivate()
+    {
+        fixture.Start();
+        var tab = fixture.Model.NewPrivateTab("https://example.com/")!;
+        Assert.True(fixture.Model.IsPrivateTab(tab));                                   // tabs: sessions, recently closed
+        Assert.False(fixture.Model.IsPrivateTab(fixture.Model.Tabs[0]));
+        Assert.True(fixture.Model.Library.IsPrivateTab(tab));                           // library: history, suggestions
+        Assert.True(Mosaic.Core.Passwords.PasswordManager.IsPrivateTab(tab));           // passwords: never saved or filled
+        Assert.True(Mosaic.Core.WindowsIntegration.ActivationRequest.PrivateTabOpener!(fixture.Model, "https://example.org/"));
+        Assert.Equal(2, fixture.Model.PrivateTabList.Count());                          // system: private-tab activations
+    }
+
+    [Fact]
     public void SecurityIndicatorFollowsTheSelectedTab()
     {
         Assert.Equal(ConnectionSecurity.NotApplicable, fixture.Model.SelectedConnectionSecurity);
@@ -177,7 +197,7 @@ public sealed class PrivacyControllerTests : IDisposable
     [Fact]
     public void SettingsAreSavedAppliedAndReadBack()
     {
-        fixture.Model.StartPrivacy(fixture.ChromiumPrivacy);
+        fixture.Start();
         Privacy.Update(settings => settings with { HttpsOnly = true });
         Assert.True(fixture.ChromiumPrivacy.Applied[^1].HttpsOnly);
         var reread = new PrivacyController(fixture.Gecko, fixture.Model.Blocker, fixture.File("privacy.json"));
@@ -188,7 +208,7 @@ public sealed class PrivacyControllerTests : IDisposable
     [Fact]
     public void DnsChangesNeedAChromiumRestart()
     {
-        fixture.Model.StartPrivacy(fixture.ChromiumPrivacy);
+        fixture.Start();
         Assert.False(Privacy.ChromiumNeedsRestart);
         Privacy.Update(settings => settings with { DnsOverHttps = new DnsOverHttpsSetting { Mode = DnsMode.Strict } });
         Assert.True(Privacy.ChromiumNeedsRestart);
@@ -197,7 +217,7 @@ public sealed class PrivacyControllerTests : IDisposable
     [Fact]
     public async Task GeckoGetsThePreferencesOnEveryStartAndAfterChanges()
     {
-        fixture.Model.StartPrivacy(fixture.ChromiumPrivacy);
+        fixture.Start();
         await fixture.Gecko.StartAsync();
         var options = Assert.IsType<JsonObject>(Assert.Single(fixture.Gecko.CallsTo("configurePrivacy"))[0]);
         Assert.False(options["httpsOnly"]!.GetValue<bool>());
@@ -220,7 +240,7 @@ public sealed class PrivacyControllerTests : IDisposable
     [Fact]
     public async Task ClearOnExitClearsGeckoAtStart()
     {
-        fixture.Model.StartPrivacy(fixture.ChromiumPrivacy);
+        fixture.Start();
         Privacy.Update(settings => settings with { ClearCookiesOnExit = true });
         await fixture.Gecko.StartAsync();
         var call = Assert.Single(fixture.Gecko.CallsTo("clearBrowsingData"));
@@ -230,7 +250,7 @@ public sealed class PrivacyControllerTests : IDisposable
     [Fact]
     public async Task ClearingReachesBothEnginesAndRegisteredServices()
     {
-        fixture.Model.StartPrivacy(fixture.ChromiumPrivacy);
+        fixture.Start();
         var registry = new BrowsingDataRegistry();
         var history = new RecordingStore("Mosaic history", BrowsingDataKind.History);
         registry.Register(history);
@@ -252,7 +272,7 @@ public sealed class PrivacyControllerTests : IDisposable
     [Fact]
     public async Task GeckoIsClearedWhenItNextStartsIfItIsNotRunning()
     {
-        fixture.Model.StartPrivacy(fixture.ChromiumPrivacy);
+        fixture.Start();
         var summary = await Privacy.ClearBrowsingDataAsync(new HashSet<BrowsingDataKind> { BrowsingDataKind.CookiesAndSiteData }, BrowsingDataTimeRange.AllTime, new BrowsingDataRegistry());
         Assert.Contains("Mozilla (when it next starts)", summary);
         Assert.True(Privacy.HasPendingGeckoClear);
@@ -265,7 +285,7 @@ public sealed class PrivacyControllerTests : IDisposable
     [Fact]
     public async Task SiteDataMergesBothEnginesAndClearsOneSite()
     {
-        fixture.Model.StartPrivacy(fixture.ChromiumPrivacy);
+        fixture.Start();
         fixture.ChromiumPrivacy.Cookies.AddRange([new(".example.com", "a", "/"), new("www.example.com", "b", "/"), new("other.org", "c", "/")]);
         // The Public Suffix List groups shop.example.com with example.com.
         Directory.CreateDirectory(fixture.File("Blocker/Lists"));
@@ -318,7 +338,7 @@ public sealed class PrivacyAutomationTests : IDisposable
     [Fact]
     public async Task SetChangesSettingsAndDumpShowsThem()
     {
-        fixture.Model.StartPrivacy(fixture.ChromiumPrivacy);
+        fixture.Start();
         foreach (var assignment in new[] { "httpsOnly=on", "strip=off", "thirdPartyCookies=off", "clearOnExit=on", "doh=strict:custom:https://dns.example/q", "httpException=legacy.example", "cosmetic=off" })
         {
             Assert.Contains("\"ok\":true", (await Run("privacy.set", assignment))!.Json);
@@ -361,7 +381,7 @@ public sealed class PrivacyAutomationTests : IDisposable
     [Fact]
     public async Task ClearWritesItsSummary()
     {
-        fixture.Model.StartPrivacy(fixture.ChromiumPrivacy);
+        fixture.Start();
         var output = fixture.File("clear.json");
         var reply = await Run("privacy.clear", "history,cookiesAndSiteData:last7Days", output);
         Assert.Contains("\"ok\":true", reply!.Json);

@@ -353,6 +353,13 @@ public sealed class PrivacyController : ObservableObject
         }
         cleared.Add(await ClearGeckoAsync(kinds, since) ? "Mozilla" : "Mozilla (when it next starts)");
         cleared.AddRange(await (registry ?? BrowsingDataRegistry.Shared).ClearAsync(kinds, since));
+        if (registry is null)
+        {
+            // Mosaic's own lists for this window (library history, downloads list).
+            var own = new BrowsingDataRegistry();
+            foreach (var clearer in ModelClearers()) own.Register(clearer);
+            cleared.AddRange(await own.ClearAsync(kinds, since));
+        }
         var what = kinds.Count == 1 ? kinds.First().Title().ToLowerInvariant() : $"{kinds.Count} kinds of data";
         var summary = $"Cleared {what} ({range.Title().ToLowerInvariant()}) from {string.Join(", ", cleared)}.";
         LastClearSummary = summary;
@@ -388,6 +395,9 @@ public sealed class PrivacyController : ObservableObject
         }
         return false;
     }
+
+    /// <summary>The model's own lists to clear besides the shared registry's services; set by the model, emptied by tests.</summary>
+    internal Func<IEnumerable<IBrowsingDataClearing>> ModelClearers { get; set; } = () => [];
 
     /// <summary>Whether a Gecko clear is waiting for Gecko's next start.</summary>
     public bool HasPendingGeckoClear => pendingGeckoClear is not null;

@@ -57,6 +57,9 @@ public sealed partial class BrowserModel
             Notice = "Private tabs are not available in this build.";
             return null;
         }
+        ConnectPrivacyHooks();
+        // The library is created lazily; it learns about private tabs once one exists.
+        Library.IsPrivateTab = static tab => tab.IsPrivate;
         var tab = new BrowserTab(EngineKind.Chromium);
         PrivateTabs.MarkPrivate(tab);
         InsertAfterSelected(tab);
@@ -105,7 +108,44 @@ public sealed partial class BrowserModel
     /// </summary>
     public void StartPrivacy(IChromiumPrivacy? chromiumPrivacy)
     {
+        ConnectPrivacyHooks();
         Blocker.StartPrivacy();
         Privacy.Start(chromiumPrivacy, () => Tabs.Where(tab => !tab.IsPrivate).Select(tab => tab.Url).ToList());
+    }
+
+    private List<IBrowsingDataClearing>? privacyClearers;
+
+    /// <summary>
+    /// Tells the other areas which tabs are private (tabs: sessions and recently closed;
+    /// passwords: no saving or filling; system: private-tab activations), and registers Mosaic's
+    /// own lists with the Clear Browsing Data registry (library history, downloads list). Cheap:
+    /// nothing is created until it is used.
+    /// </summary>
+    internal void ConnectPrivacyHooks()
+    {
+        if (privacyClearers is not null) return;
+        IsPrivateTab = static tab => tab.IsPrivate;
+        Mosaic.Core.Passwords.PasswordManager.IsPrivateTab = static tab => tab.IsPrivate;
+        Mosaic.Core.WindowsIntegration.ActivationRequest.PrivateTabOpener = static (model, url) => model.NewPrivateTab(url) is not null;
+        // Per window, not in the shared registry: these clear this model's library and downloads.
+        privacyClearers =
+        [
+            new MosaicDataClearer("Mosaic history", BrowsingDataKind.History, since => Library.ClearHistoryAsync(since)),
+            new MosaicDataClearer("Mosaic downloads list", BrowsingDataKind.Downloads, since =>
+            {
+                Downloads.ClearHistory(since);
+                return Task.CompletedTask;
+            }),
+        ];
+        var clearers = privacyClearers;
+        Privacy.ModelClearers = () => clearers;
+    }
+
+    /// <summary>One of Mosaic's own lists, cleared through its area's own method.</summary>
+    private sealed class MosaicDataClearer(string name, BrowsingDataKind kind, Func<DateTimeOffset?, Task> clear) : IBrowsingDataClearing
+    {
+        public string BrowsingDataName { get; } = name;
+        public IReadOnlySet<BrowsingDataKind> ClearableBrowsingData { get; } = new HashSet<BrowsingDataKind> { kind };
+        public Task ClearBrowsingDataAsync(IReadOnlySet<BrowsingDataKind> kinds, DateTimeOffset? since, CancellationToken cancellation = default) => clear(since);
     }
 }
