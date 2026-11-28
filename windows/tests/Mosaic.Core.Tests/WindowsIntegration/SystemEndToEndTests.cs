@@ -178,7 +178,10 @@ public sealed class SystemEndToEndTests(ITestOutputHelper output) : IDisposable
         // Notifications: the system accepts it (shown) or Mosaic falls back; either way it is recorded.
         var notified = Do("notify", "Mosaic test|End-to-end notification")["result"]!;
         output.WriteLine("Notification status: " + notified["status"]);
-        Assert.False(notified["status"]!.GetValue<string>().StartsWith("failed", StringComparison.Ordinal));
+        var notifyStatus = notified["status"]!.GetValue<string>();
+        Assert.False(notifyStatus.StartsWith("failed", StringComparison.Ordinal));
+        // "Unsupported" on this system must fall back (Windows toast or in-window notice), not just record.
+        Assert.NotEqual("disabled: Unsupported", notifyStatus);
         output.WriteLine("Notifications: " + Do("dump")["state"]!["system"]!["notifications"]!["status"]);
         Do("notifyActivate", "area=automation;check=1");
         Assert.Equal("1", Do("dump")["state"]!["system"]!["notifications"]!["lastActivation"]!["check"]!.GetValue<string>());

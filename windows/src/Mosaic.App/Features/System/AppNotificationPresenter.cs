@@ -49,7 +49,7 @@ internal sealed class AppNotificationPresenter : INotificationPresenter
         }
     }
 
-    private readonly LegacyToasts? legacy;
+    private LegacyToasts? legacy;
 
     public static bool Registered { get; private set; }
 
@@ -81,6 +81,14 @@ internal sealed class AppNotificationPresenter : INotificationPresenter
         if (manager is null && legacy is not null) return legacy.Show(request);
         if (manager is null) return Fallback(request, status);
         var current = Status;
+        if (current == "disabled: " + AppNotificationSetting.Unsupported)
+        {
+            // The platform cannot show app notifications here (not a user's choice): fall back.
+            legacy ??= LegacyToasts.TryCreate(dispatcher, Deliver);
+            if (legacy is not null && legacy.Status.StartsWith("ready", StringComparison.Ordinal)) return legacy.Show(request);
+            return Fallback(request, "app notifications unsupported; " + (legacy?.Status ?? "Windows toasts unavailable"));
+        }
+        // Turned off by the user or by policy: respected, only recorded.
         if (current != "ready") return new NotificationResult(false, current);
 
         var builder = new AppNotificationBuilder().AddText(request.Title);
