@@ -67,6 +67,7 @@ internal static class ShellCapture
             {
                 foreach (var scheme in new[] { ColorSchemePreference.Light, ColorSchemePreference.Dark })
                 {
+                    File.AppendAllText(Path.Combine(folder, "gallery.log"), $"{DateTime.UtcNow:HH:mm:ss.fff} {name} {scheme.Raw()}\n");
                     root.LayoutOverride = layout;
                     root.SchemeOverride = layout.HasGXStyling ? ColorSchemePreference.Dark : scheme;
                     if (layout.HasGXStyling && scheme == ColorSchemePreference.Light) continue;
@@ -119,12 +120,14 @@ internal static class ShellCapture
     /// <summary>Lets layout and rendering finish (a few frames).</summary>
     public static async Task Settle(FrameworkElement root)
     {
+        // Normal priority with a deadline: a busy queue (an animation, a page rebuilding itself)
+        // must delay a capture, not stop the gallery.
         for (var i = 0; i < 2; i++)
         {
             var done = new TaskCompletionSource();
-            root.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => done.TrySetResult());
-            await done.Task;
-            await Task.Delay(80);
+            root.DispatcherQueue.TryEnqueue(() => done.TrySetResult());
+            await Task.WhenAny(done.Task, Task.Delay(1500));
+            await Task.Delay(100);
         }
         root.UpdateLayout();
     }
