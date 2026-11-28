@@ -45,6 +45,8 @@ public sealed class ReaderMode
         public string? ChromiumReaderUrl;
         public CancellationTokenSource? Probe;
         public IPageScriptHost? Listening;
+        /// <summary>What the last availability check got (for <c>dump</c>).</summary>
+        public string? LastProbe;
         public Action<string>? Listener;
     }
 
@@ -319,8 +321,9 @@ public sealed class ReaderMode
     private void TabPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (sender is not BrowserTab tab) return;
+        // The title arrives once the document is there: a good moment to ask again.
         if (e.PropertyName is nameof(BrowserTab.Url) or nameof(BrowserTab.IsLoading) or nameof(BrowserTab.Engine)
-            or nameof(BrowserTab.GeckoId) or nameof(BrowserTab.Chromium))
+            or nameof(BrowserTab.GeckoId) or nameof(BrowserTab.Chromium) or nameof(BrowserTab.Title))
         {
             PageChanged(tab);
         }
@@ -413,6 +416,7 @@ public sealed class ReaderMode
                     return;
                 }
                 var result = await host.ExecuteScriptAsync(loaded.Probe);
+                state.LastProbe = result ?? "null";
                 if (cancel.IsCancellationRequested || tab.Url != url) return;
                 SetAvailable(tab, state, result == "true");
                 return;
@@ -421,18 +425,32 @@ public sealed class ReaderMode
             foreach (var delay in GeckoProbeDelays)
             {
                 await Task.Delay(delay, model.ProductivityTime, cancel);
-                if (tab.Url != url || tab.GeckoId is not { } id || model.Gecko.Status != GeckoStatus.Running) return;
-                var info = await model.Gecko.CallAsync("readerInfo", id) as JsonObject;
+                if (tab.Url != url) return;
+                if (tab.GeckoId is not { } id || model.Gecko.Status != GeckoStatus.Running)
+                {
+                    state.LastProbe = "no Gecko tab yet";
+                    continue;
+                }
+                var info = await model.Gecko.CallAsync("readerInfo", id);
+                state.LastProbe = info?.ToJsonString() ?? "null";
                 if (cancel.IsCancellationRequested || tab.Url != url) return;
-                if (info?["available"] is JsonValue available && available.TryGetValue<bool>(out var yes) && yes)
+                if (info is JsonObject reply && reply["available"] is JsonValue available && available.TryGetValue<bool>(out var yes) && yes)
                 {
                     SetAvailable(tab, state, true);
                     return;
                 }
             }
         }
-        catch (OperationCanceledException) { }
-        catch (Exception) { /* an engine that went away: the next page change probes again */ }
+        catch (OperationCanceledException) { return; }
+        catch (Exception error)
+        {
+            state.LastProbe = "error: " + error.Message;  // an engine that went away
+        }
+        finally
+        {
+            // Not an article (yet): the next change of the page (its title, a load) asks again.
+            if (state.Probe is { } probe && probe.Token == cancel && !cancel.IsCancellationRequested) state.Probe = null;
+        }
     }
 
     private void SetAvailable(BrowserTab tab, TabState state, bool available)
@@ -462,6 +480,7 @@ public sealed class ReaderMode
                 ["active"] = IsActive(tab),
                 ["engine"] = tab.Engine.Id(),
                 ["url"] = tab.Url,
+                ["probe"] = states.TryGetValue(tab.Id, out var state) ? state.LastProbe : null,
             });
         }
         return new JsonObject { ["settings"] = settings.ToJsonObject(), ["tabs"] = tabs };
