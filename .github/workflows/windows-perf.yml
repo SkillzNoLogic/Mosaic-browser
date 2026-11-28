@@ -109,7 +109,7 @@ jobs:
           if (-not $warm) { $warm = '7' }
           .\windows\scripts\perf\run-perf.ps1 -AppPath windows\publish\${{ matrix.rid }}\Mosaic.exe `
             -OutputDirectory windows\artifacts\perf -Label '${{ github.ref_name }}' `
-            -FirstRunIterations 3 -ColdIterations 5 -WarmIterations ([int]$warm) -MemoryIterations 2
+            -FirstRunIterations 3 -ColdIterations 5 -WarmIterations ([int]$warm) -MemoryIterations 3
 
       - name: Upload the results
         if: always()

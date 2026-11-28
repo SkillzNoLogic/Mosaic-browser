@@ -47,14 +47,16 @@ function Get-Field {
 $run = Get-Content -LiteralPath $Results -Raw -Encoding UTF8 | ConvertFrom-Json
 $budgetFile = Get-Content -LiteralPath $Budgets -Raw -Encoding UTF8 | ConvertFrom-Json
 $architecture = [string](Get-Field (Get-Field $run 'machine') 'architecture')
-$budgets = Get-Field (Get-Field $budgetFile 'architectures') $architecture
-if ($null -eq $budgets) { throw "perf-budgets.json has no budgets for '$architecture'." }
+# Not $budgets: PowerShell variables are case-insensitive, and the [string] parameter $Budgets
+# would turn the object into a string.
+$limits = Get-Field (Get-Field $budgetFile 'architectures') $architecture
+if ($null -eq $limits) { throw "perf-budgets.json has no budgets for '$architecture'." }
 $metrics = Get-Field $run 'metrics'
 
 $rows = @()
 $exceeded = 0
 $missing = 0
-foreach ($budget in $budgets.PSObject.Properties) {
+foreach ($budget in $limits.PSObject.Properties) {
     # "metric#anything" is a second budget on the same metric (e.g. its p90 as well as its median).
     $name = ($budget.Name -split '#')[0]
     $limit = $budget.Value
@@ -76,6 +78,7 @@ foreach ($budget in $budgets.PSObject.Properties) {
     $rows += [pscustomobject]@{ Metric = $name; Statistic = $statistic; Value = $value; Budget = $max; Status = $status }
 }
 
+if ($rows.Count -eq 0) { throw "No budgets were read for '$architecture' from $Budgets." }
 $rows | Format-Table -AutoSize | Out-String -Width 200 | Write-Host
 
 $lines = @("### Performance budgets: $architecture", '', '| metric | statistic | value | budget | status |', '| --- | --- | ---: | ---: | --- |')
