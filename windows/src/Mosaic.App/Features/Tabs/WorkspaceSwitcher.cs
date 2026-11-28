@@ -41,6 +41,7 @@ public sealed class WorkspaceSwitcher : UserControl
     {
         if (attached) return;
         attached = true;
+        TabsViewState.WorkspaceSwitchers++;
         model.Workspaces.CollectionChanged += WorkspacesChanged;
         model.PropertyChanged += ModelChanged;
         Rebuild();
@@ -50,6 +51,7 @@ public sealed class WorkspaceSwitcher : UserControl
     {
         if (!attached) return;
         attached = false;
+        TabsViewState.WorkspaceSwitchers--;
         model.Workspaces.CollectionChanged -= WorkspacesChanged;
         model.PropertyChanged -= ModelChanged;
         Release();
@@ -79,6 +81,7 @@ public sealed class WorkspaceSwitcher : UserControl
         ToolTipService.SetToolTip(add, "New workspace (Ctrl+Alt+N)");
         add.Click += (_, _) => model.CreateWorkspace();
         buttons.Children.Add(add);
+        TabsViewState.WorkspaceButtons = model.Workspaces.Count;
     }
 
     private Button WorkspaceButton(Workspace workspace)
