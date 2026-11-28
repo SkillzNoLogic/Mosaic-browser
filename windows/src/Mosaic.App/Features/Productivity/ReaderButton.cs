@@ -41,6 +41,8 @@ internal sealed class ReaderButton : StackPanel
         Spacing = 2;
 
         toggle = new ToggleButton { Content = Icons.Make("doc.plaintext"), Padding = new Thickness(8, 6, 8, 6) };
+        AutomationProperties.SetName(toggle, "Reader view");
+        AutomationProperties.SetAutomationId(toggle, "ReaderViewButton");
         toggle.Click += (_, _) =>
         {
             model.ToggleReaderMode();
@@ -56,6 +58,7 @@ internal sealed class ReaderButton : StackPanel
         options = new Button { Content = new TextBlock { Text = "Aa", FontSize = 13 }, Padding = new Thickness(8, 5, 8, 5), Flyout = flyout };
         ToolTipService.SetToolTip(options, "Reader view settings");
         AutomationProperties.SetName(options, "Reader view settings");
+        AutomationProperties.SetAutomationId(options, "ReaderViewSettingsButton");
         Children.Add(options);
 
         Loaded += (_, _) =>

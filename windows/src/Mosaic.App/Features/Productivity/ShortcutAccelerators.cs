@@ -41,7 +41,18 @@ internal sealed class ShortcutAccelerators(BrowserModel model, Window window)
 
     private void Activated(object sender, WindowActivatedEventArgs args)
     {
-        if (!closed && !ReferenceEquals(window.Content, root)) Rebuild();
+        if (closed) return;
+        UIElement? content;
+        try
+        {
+            content = window.Content;
+        }
+        catch (Exception error) when (error is COMException or ObjectDisposedException or InvalidOperationException)
+        {
+            closed = true;  // the window is going away
+            return;
+        }
+        if (!ReferenceEquals(content, root)) Rebuild();
     }
 
     private void Rebuild()
