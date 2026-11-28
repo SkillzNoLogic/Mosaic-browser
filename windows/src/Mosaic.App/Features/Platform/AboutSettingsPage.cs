@@ -134,7 +134,7 @@ internal sealed class AboutSettingsPage : PlatformPage
         return row;
     }
 
-    private StackPanel ReadyRow(string version) => Row(10,
+    private WrapPanel ReadyRow(string version) => Row(10,
         Message($"Mosaic {version} is ready. It installs when you quit Mosaic.", Tone.Positive),
         Button("Restart to update", model.Platform.Updater.RestartToUpdate, accent: true));
 

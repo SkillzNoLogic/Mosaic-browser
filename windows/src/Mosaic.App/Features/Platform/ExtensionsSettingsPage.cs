@@ -131,9 +131,8 @@ internal sealed class ExtensionsSettingsPage : PlatformPage
         AutomationProperties.SetAccessibilityView((FrameworkElement)icon, Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw);
         ((FrameworkElement)icon).VerticalAlignment = VerticalAlignment.Top;
 
-        var title = Row(6, Text(item.Name, strong: true), new TextBlock { Text = item.Version, Foreground = Secondary, VerticalAlignment = VerticalAlignment.Center },
-            Badge(item.ManifestBadge), StateBadge(item));
-        var text = Column(3, title);
+        var title = Row(6, Text(item.Name, strong: true), new TextBlock { Text = item.Version, Foreground = Secondary, VerticalAlignment = VerticalAlignment.Center });
+        var text = Column(3, title, Row(6, Badge(item.ManifestBadge), StateBadge(item)));
         if (item.HasSummary) text.Children.Add(Note(item.Summary));
 
         var toggle = new ToggleSwitch { IsOn = item.IsEnabled, OnContent = "", OffContent = "", MinWidth = 0 };

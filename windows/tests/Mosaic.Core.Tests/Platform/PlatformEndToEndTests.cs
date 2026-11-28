@@ -203,6 +203,9 @@ public sealed class PlatformEndToEndTests : IDisposable
             await app.UntilAsync(state => state["settingsCategory"]!.GetValue<string>() == page, $"Settings › {page}");
             await Task.Delay(800);  // let the page lay out
             await app.ScreenshotAsync($"settings-{page}");
+            await app.OkAsync("platformScroll", "1");
+            await Task.Delay(400);
+            await app.ScreenshotAsync($"settings-{page}-end");
         }
         await app.OkAsync("closeSettings");
 
@@ -313,7 +316,12 @@ public sealed class PlatformEndToEndTests : IDisposable
         await app.OkAsync("openSettings", "extensions");
         await Task.Delay(1000);
         await app.ScreenshotAsync("extensions-installed");
+        // The Chrome Mosaic has the Extensions component in its toolbar: the extension's own
+        // button sits beside the shell's manager button.
+        await app.OkAsync("mosaic", "chrome");
         await app.OkAsync("closeSettings");
+        await app.UntilAsync(state => state["settingsCategory"]!.GetValue<string>() == "", "settings to close");
+        await Task.Delay(1500);
         await app.ScreenshotAsync("extension-toolbar-button");
 
         // The toolbar button opens the popup as a Mozilla tab.
@@ -363,6 +371,7 @@ public sealed class PlatformEndToEndTests : IDisposable
         await app.UntilAsync(state => state["platform"]!["runtime"]!["phase"]!.GetValue<string>() is "downloading" or "verifying" or "installing" or "finished" or "failed",
             "the install to start", 30);
         await Task.Delay(1500);
+        await app.OkAsync("platformScroll", "0.5");
         await app.ScreenshotAsync("runtime-installing");
         var done = await app.UntilAsync(state => state["platform"]!["runtime"]!["phase"]!.GetValue<string>() is "finished" or "failed" or "cancelled",
             "the install to finish", 300);
@@ -373,6 +382,8 @@ public sealed class PlatformEndToEndTests : IDisposable
         Assert.True(File.Exists(Path.Combine(managed, "firefox.exe")));
         Assert.True(File.Exists(Path.Combine(managed, "distribution", "policies.json")));
         Assert.False(Directory.Exists(Path.Combine(Path.GetDirectoryName(managed)!, ".staging")));
+        await Task.Delay(500);
+        await app.OkAsync("platformScroll", "0.5");
         await app.ScreenshotAsync("runtime-installed");
 
         // A Mozilla tab now runs on the private copy.

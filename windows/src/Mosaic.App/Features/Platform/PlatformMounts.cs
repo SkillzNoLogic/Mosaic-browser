@@ -43,6 +43,7 @@ internal static class PlatformMounts
             // Another area touched the services first; the default (Windows' display language) applies.
         }
         model.ActivatePlatform();
+        Mosaic.Core.Browser.AutomationRegistry.Register(ScrollCommandAsync);
         // The WebView2 environment is created (by the winui area, on the first Chromium tab) with
         // the list saved when Mosaic started: PlatformChromium.LanguageOptions().
         platform.Languages.ChromiumApplied = platform.Languages.ChromiumOptions?.Value;
@@ -54,6 +55,33 @@ internal static class PlatformMounts
             platform.Updater.InstallIfReady(model.Gecko.ProcessId is { } gecko ? [gecko] : []);
             platform.Store.FlushAsync().Wait(TimeSpan.FromSeconds(1));
         };
+    }
+
+    /// <summary>
+    /// <c>platformScroll &lt;0…1&gt;</c>: scrolls the platform settings page in view, so screenshots
+    /// can show its lower sections (the counterpart of macOS's <c>previewScroll</c>).
+    /// </summary>
+    private static Task<Mosaic.Core.Browser.AutomationReply?> ScrollCommandAsync(Mosaic.Core.Browser.BrowserModel model, string command, string value, string? output)
+    {
+        if (command != "platformScroll") return Task.FromResult<Mosaic.Core.Browser.AutomationReply?>(null);
+        if (!double.TryParse(value, global::System.Globalization.NumberStyles.Float, global::System.Globalization.CultureInfo.InvariantCulture, out var fraction))
+        {
+            return Task.FromResult<Mosaic.Core.Browser.AutomationReply?>(Mosaic.Core.Browser.AutomationRegistry.Error("Expected a fraction from 0 to 1."));
+        }
+        if (PlatformPage.Shown?.TryGetTarget(out var page) != true || page!.XamlRoot is null)
+        {
+            return Task.FromResult<Mosaic.Core.Browser.AutomationReply?>(Mosaic.Core.Browser.AutomationRegistry.Error("No platform settings page is shown."));
+        }
+        var done = new TaskCompletionSource<Mosaic.Core.Browser.AutomationReply?>();
+        if (!page.DispatcherQueue.TryEnqueue(() =>
+            {
+                page.ScrollTo(fraction);
+                done.SetResult(Mosaic.Core.Browser.AutomationRegistry.Ok());
+            }))
+        {
+            done.SetResult(Mosaic.Core.Browser.AutomationRegistry.Error("The page is gone."));
+        }
+        return done.Task;
     }
 
     /// <summary>The user's languages from Settings › Time &amp; language, most preferred first.</summary>
