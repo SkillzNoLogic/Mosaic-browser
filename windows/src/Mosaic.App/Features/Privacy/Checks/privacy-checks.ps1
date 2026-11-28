@@ -151,7 +151,7 @@ function Wait-For {
 
 function Wait-Title {
     param([string]$Prefix, [string]$Engine)
-    Wait-For "a $Engine tab titled '$Prefix…'" {
+    Wait-For "a $Engine tab titled '$($Prefix)...'" {
         param($s) $t = Get-SelectedTab $s; $t -and $t.engine -eq $Engine -and ([string]$t.title).StartsWith($Prefix)
     }
 }
@@ -205,6 +205,11 @@ try {
         $state = Get-State
         Assert-That ($null -ne $state.privacy) 'no privacy key in dump'
         "settings: $($state.privacy.settings | ConvertTo-Json -Compress)"
+    }
+
+    Check 'the blocker engine is ready' {
+        $state = Wait-For 'the content blocker to load' { param($s) $s.blocker.status -eq 'ready' } 120
+        "status: $($state.blocker.status), filters: $($state.blocker.filters)"
     }
 
     Check 'My filters are validated with uBO''s parser' {
