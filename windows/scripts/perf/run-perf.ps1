@@ -249,6 +249,7 @@ function Invoke-StartupLaunch {
         $stop = Stop-PerfMosaic $launch
         $run['exitMs'] = $stop.exitMs
         $run['cleanExit'] = $stop.cleanExit
+        $run['exitCode'] = $stop.exitCode
         if ($stop.leftovers.Count -gt 0) {
             $run['leftovers'] = $stop.leftovers
             Add-Note "Processes were left running after Mosaic quit: $($stop.leftovers -join ', ')"
@@ -389,6 +390,7 @@ try {
                 finally {
                     $stop = Stop-PerfMosaic $launch
                     $run['exitMs'] = $stop.exitMs
+                    $run['exitCode'] = $stop.exitCode
                     if ($stop.leftovers.Count -gt 0) {
                         $run['leftovers'] = $stop.leftovers
                         Add-Note "Processes were left running after Mosaic quit: $($stop.leftovers -join ', ')"
@@ -465,6 +467,15 @@ foreach ($engine in @('gecko', 'chromium', 'noAutomation')) {
         Add-Metric "cpu.$engine.idle.$group.percentOfOneCore" @($scenarioRuns | Where-Object { $_.Contains('idleCpu') } | ForEach-Object { $_['idleCpu'].groups[$group] })
     }
 }
+
+# Launches that did not end with exit code 0 (a crash while quitting shows up here).
+$ended = @($script:AllRuns | Where-Object { $_.Contains('exitCode') -and $null -ne $_['exitCode'] })
+$crashed = @($ended | Where-Object { $_['exitCode'] -ne 0 })
+if ($crashed.Count -gt 0) {
+    $codes = ($crashed | ForEach-Object { '0x{0:X8}' -f $_['exitCode'] } | Select-Object -Unique) -join ', '
+    Add-Note "$($crashed.Count) of $($ended.Count) launches did not exit cleanly (exit code $codes)."
+}
+$results['exits'] = [ordered]@{ launches = $ended.Count; nonZero = $crashed.Count }
 
 $results.runs = @($script:AllRuns)
 $results.notes = @($script:Notes)

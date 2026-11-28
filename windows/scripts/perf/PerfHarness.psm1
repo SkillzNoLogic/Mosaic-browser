@@ -597,7 +597,9 @@ function Stop-PerfMosaic {
         $leftovers += "$($entry.Name) ($($entry.Id))"
         Stop-Process -Id $entry.Id -Force -ErrorAction SilentlyContinue
     }
-    [ordered]@{ exitMs = [Math]::Round($exitMs, 0); cleanExit = $clean; leftovers = $leftovers }
+    $exitCode = $null
+    if ($Launch.Process.HasExited) { try { $exitCode = $Launch.Process.ExitCode } catch { } }
+    [ordered]@{ exitMs = [Math]::Round($exitMs, 0); cleanExit = $clean; exitCode = $exitCode; leftovers = $leftovers }
 }
 
 function Remove-PerfData {

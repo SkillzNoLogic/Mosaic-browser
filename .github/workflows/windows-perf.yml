@@ -5,7 +5,7 @@
 # time to first page, memory of the whole process tree, idle CPU, 10 tabs per engine, sleeping
 # tabs), upload the results and fail when windows/perf-budgets.json is exceeded.
 # The "publish settings" job compares ReadyToRun, composite ReadyToRun, TieredPGO,
-# InvariantGlobalization and trimming; it runs on the perf branch and on request.
+# InvariantGlobalization and trimming; it runs on request (Run workflow, publish_settings).
 # Method, numbers and how to change a budget: windows/docs/performance.md.
 name: Windows performance
 
@@ -19,7 +19,7 @@ on:
   workflow_dispatch:
     inputs:
       publish_settings:
-        description: 'Also compare publish settings (ReadyToRun, PGO, trimming, ...)'
+        description: 'Also compare publish settings (ReadyToRun, PGO, trimming, ...) and measure the v0.1 WPF app'
         type: boolean
         default: false
       warm_iterations:
@@ -123,12 +123,11 @@ jobs:
       - name: Check the budgets
         run: .\windows\scripts\perf\check-budgets.ps1 -Results windows\artifacts\perf\results.json
 
-      # A reference while the WinUI port catches up: the v0.1 WPF app (src/Mosaic.App.Wpf, kept
-      # until the winui area deletes it) measured the same way. No budgets; it shows what the
-      # port is compared with, and that the harness works end to end on both architectures.
+      # A reference, on request with the publish-settings comparison: the v0.1 WPF app
+      # (src/Mosaic.App.Wpf, until the winui area deletes it) measured the same way, no budgets.
       - name: Publish the v0.1 WPF app (reference)
         id: wpf
-        if: always() && hashFiles('windows/src/Mosaic.App.Wpf/Mosaic.App.csproj') != ''
+        if: always() && github.event.inputs.publish_settings == 'true' && hashFiles('windows/src/Mosaic.App.Wpf/Mosaic.App.csproj') != ''
         continue-on-error: true
         run: |
           dotnet publish windows/src/Mosaic.App.Wpf/Mosaic.App.csproj --configuration Release --runtime ${{ matrix.rid }} `
@@ -154,7 +153,8 @@ jobs:
 
   publish-settings:
     name: Publish settings (${{ matrix.arch }})
-    if: github.ref == 'refs/heads/win2/perf' || github.event.inputs.publish_settings == 'true'
+    # On request only (about an hour per architecture); the results are in performance.md.
+    if: github.event.inputs.publish_settings == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -215,6 +215,8 @@ jobs:
             $results += (Join-Path $out 'results.json')
           }
           .\windows\scripts\perf\compare-runs.ps1 -Results $results -Baseline jit -OutputPath windows\artifacts\variants\comparison.md
+          # A variant that does not start is a finding (it is in the table), not a broken job.
+          exit 0
 
       - name: Upload the comparison
         if: always()
