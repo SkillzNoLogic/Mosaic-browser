@@ -140,7 +140,15 @@ internal sealed class PrivacySettingsPage : UserControl
         text.Children.Add(message);
         rows.Children.Add(Row(text, progress, update));
 
-        Loaded += (_, _) => Watch(blocker, () =>
+        Loaded += (_, _) =>
+        {
+            // "Updated 3 hours ago" has aged since the page was last shown (once: it notifies).
+            blocker.RefreshListsLine();
+            Watch(blocker, UpdateLists, nameof(ContentBlocker.EnabledListIds), nameof(ContentBlocker.ListsDate), nameof(ContentBlocker.ListsLine),
+                nameof(ContentBlocker.LastUpdateMessage), nameof(ContentBlocker.IsUpdating), nameof(ContentBlocker.Status), nameof(ContentBlocker.Options));
+        };
+
+        void UpdateLists()
         {
             foreach (var (list, toggle) in toggles) toggle.IsOn = blocker.EnabledListIds.Contains(list.Id);
             foreach (var (group, count) in counts)
@@ -148,13 +156,12 @@ internal sealed class PrivacySettingsPage : UserControl
                 var lists = FilterListCatalog.All.Where(list => list.Group == group).ToList();
                 count.Text = $"{lists.Count(list => blocker.EnabledListIds.Contains(list.Id))} of {lists.Count} on";
             }
-            blocker.RefreshListsLine();
             updated.Text = blocker.ListsDate is null ? "Some lists have not been downloaded yet" : blocker.ListsLine.Replace("Lists updated", "Updated", StringComparison.Ordinal);
             message.Text = blocker.LastUpdateMessage ?? "";
             message.Visibility = blocker.LastUpdateMessage is null ? Visibility.Collapsed : Visibility.Visible;
             progress.IsActive = blocker.IsUpdating;
             update.IsEnabled = !blocker.IsUpdating && blocker.IsAvailable;
-        });
+        }
     }
 
     private void BuildMyFilters()
