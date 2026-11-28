@@ -117,6 +117,11 @@ internal static class ProductivityStartup
     {
         var startPage = main.ContentArea.Children.OfType<StartPage>().FirstOrDefault();
         if (startPage is null || startPage.RowDefinitions.Count < 3) return;
+        // The configured New Tab background goes under everything on the page.
+        var backdrop = new NewTabBackdrop(model);
+        Grid.SetRowSpan(backdrop, startPage.RowDefinitions.Count);
+        startPage.Children.Insert(0, backdrop);
+        SpeedDialView.EmbeddedBackdrop = backdrop;
         var dial = new SpeedDialView(model, embedded: true) { Margin = new Thickness(0, 28, 0, 0), VerticalAlignment = VerticalAlignment.Top };
         Grid.SetRow(dial, 2);
         startPage.Children.Add(dial);

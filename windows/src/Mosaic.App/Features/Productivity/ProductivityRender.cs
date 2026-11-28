@@ -30,6 +30,7 @@ internal static class ProductivityRender
             ["acceleratorsTakenOver"] = new JsonArray(ProductivityStartup.TakenOver.Select(t => (JsonNode)t).ToArray()),
             ["speedDialOnStartPage"] = SpeedDialView.Embedded is not null,
             ["speedDialTiles"] = SpeedDialView.Embedded?.TileCount ?? -1,
+            ["newTabBackground"] = SpeedDialView.EmbeddedBackdrop?.IsPainting ?? false,
             ["paletteCovering"] = FeatureMounts.PageCovers.Contains(CommandPaletteHost.CoverId),
             ["readerComponentRegistered"] = FeatureMounts.Components.ContainsKey("reader"),
         });

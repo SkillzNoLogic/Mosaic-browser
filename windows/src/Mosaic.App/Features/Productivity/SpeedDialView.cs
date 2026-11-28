@@ -36,6 +36,9 @@ internal sealed class SpeedDialView : UserControl
     /// <summary>The Speed Dial shown on the start page (for automation), or null.</summary>
     public static SpeedDialView? Embedded { get; set; }
 
+    /// <summary>The start page's New Tab background (for automation), or null.</summary>
+    public static NewTabBackdrop? EmbeddedBackdrop { get; set; }
+
     public SpeedDialView(BrowserModel model, bool embedded = false)
     {
         this.model = model;
@@ -71,12 +74,24 @@ internal sealed class SpeedDialView : UserControl
         stack.Children.Add(header);
         stack.Children.Add(grid);
         stack.Children.Add(error);
-        Content = new ScrollViewer
+        var scroller = new ScrollViewer
         {
             Content = stack,
             VerticalAlignment = embedded ? VerticalAlignment.Top : VerticalAlignment.Center,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
         };
+        if (embedded)
+        {
+            Content = scroller;  // the start page paints the background
+        }
+        else
+        {
+            // mosaic://newtab: the configured New Tab background behind the tiles.
+            var page = new Grid();
+            page.Children.Add(new NewTabBackdrop(model));
+            page.Children.Add(scroller);
+            Content = page;
+        }
 
         Loaded += (_, _) =>
         {
