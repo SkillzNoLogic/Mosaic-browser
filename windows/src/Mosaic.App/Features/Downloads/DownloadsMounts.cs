@@ -87,7 +87,7 @@ internal static class DownloadsMounts
         // The registry look-up stays off the UI thread; the settings page refreshes it when shown.
         _ = Task.Run(fdm.Refresh);
 
-        chromium = new WebView2Downloads(downloads, WindowHandle, core => TabOf(model, core));
+        chromium = new WebView2Downloads(downloads, WindowHandle);
         downloads.Chromium = chromium;
         WatchForWebViews(model);
 
@@ -127,7 +127,7 @@ internal static class DownloadsMounts
     {
         void AttachTab(BrowserTab tab)
         {
-            if (tab.Chromium is WebView2Browser browser) chromium?.Attach(browser.View);
+            if (tab.Chromium is WebView2Browser browser) chromium?.Attach(browser.View, tab.Id);
         }
         void Watch(BrowserTab tab)
         {
@@ -146,10 +146,6 @@ internal static class DownloadsMounts
             }
         };
     }
-
-    /// <summary>The tab whose page is <paramref name="core"/>.</summary>
-    private static Guid? TabOf(BrowserModel model, CoreWebView2 core) =>
-        model.Tabs.FirstOrDefault(tab => tab.Chromium is WebView2Browser browser && ReferenceEquals(browser.View.CoreWebView2, core))?.Id;
 
     /// <summary>Opens Settings › Downloads through the shell's <c>openSettings</c> command.</summary>
     public static async Task OpenSettingsAsync(BrowserModel model)
