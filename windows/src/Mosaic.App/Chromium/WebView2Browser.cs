@@ -4,6 +4,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.Web.WebView2.Core;
 using Mosaic.Core.Blocker;
 using Mosaic.Core.Browser;
+using Mosaic.Core.Productivity;
 
 namespace Mosaic.App.Chromium;
 
@@ -25,7 +26,7 @@ namespace Mosaic.App.Chromium;
 /// filter's settings check and, for web pages, one call into the engine.
 /// </para>
 /// </remarks>
-public sealed class WebView2Browser : IChromiumBrowser
+public sealed class WebView2Browser : IChromiumBrowser, IPageScriptHost
 {
     /// <summary>Status of the response a blocked request gets in place of the real one.</summary>
     private const int BlockedStatus = 403;
@@ -66,6 +67,27 @@ public sealed class WebView2Browser : IChromiumBrowser
     public event Action<int>? BlockedCountChanged;
     public event Action<string>? Failed;
     public event Action<string, string>? NavigationFailed;
+
+    // ---- IPageScriptHost (productivity: reader view, page scripts) ----
+
+    public bool CanRunScripts => !isClosed && isReady && View.CoreWebView2 is not null;
+
+    public async Task<string?> ExecuteScriptAsync(string script)
+    {
+        if (!CanRunScripts || View.CoreWebView2 is not { } core) return null;
+        try
+        {
+            return await core.ExecuteScriptAsync(script);
+        }
+        catch (Exception error) when (error is COMException or InvalidOperationException or ArgumentException)
+        {
+            // The page navigated away or the browser closed while the script ran.
+            return null;
+        }
+    }
+
+    /// <summary>Strings the page posted (<c>chrome.webview.postMessage("…")</c>); objects are not passed on.</summary>
+    public event Action<string>? MessageReceived;
 
     /// <summary>Begins creating the browser. Call once, after <see cref="View"/> is in the window.</summary>
     public void Start() => _ = InitializeAsync();
@@ -205,6 +227,23 @@ public sealed class WebView2Browser : IChromiumBrowser
     private void OnWebMessage(CoreWebView2WebMessageReceivedEventArgs message)
     {
         if (isClosed) return;
+        if (MessageReceived is { } received)
+        {
+            string? text = null;
+            try
+            {
+                text = message.TryGetWebMessageAsString();
+            }
+            catch (Exception error) when (error is ArgumentException or COMException)
+            {
+                // Not a string (Mosaic's own shortcut messages are objects).
+            }
+            if (text is not null)
+            {
+                received(text);
+                return;
+            }
+        }
         try
         {
             var json = System.Text.Json.Nodes.JsonNode.Parse(message.WebMessageAsJson);

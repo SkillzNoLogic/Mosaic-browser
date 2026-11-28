@@ -94,9 +94,13 @@ public sealed class MainWindow : Window
         overlapped = AppWindow.Presenter as OverlappedPresenter ?? OverlappedPresenter.Create();
         PlaceInitially();
 
-        // Shortcuts pressed in a Chromium page come back through the engine.
+        // Shortcuts pressed in a Chromium page come back through the engine; which ones is the
+        // productivity area's shortcut manager's business (the user can change them).
         this.chromium = chromium;
-        chromium.ForwardedShortcuts = BuiltInShortcuts();
+        var shortcuts = model.Productivity.Shortcuts;
+        void ForwardShortcuts() => chromium.ForwardedShortcuts = [.. shortcuts.ActiveBindings.Select(binding => (binding.Combo.Key, binding.Combo.Modifiers))];
+        shortcuts.Changed += ForwardShortcuts;
+        ForwardShortcuts();
         chromium.ShortcutPressed += (key, modifiers) => DispatchShortcut((VirtualKey)key, modifiers);
 
         var gecko = new GeckoWindowHost(Handle, messages, DispatcherQueue);
@@ -132,37 +136,24 @@ public sealed class MainWindow : Window
     public Grid Root => root;
 
     /// <summary>
-    /// The window's one entry for keyboard shortcuts (productivity's shortcut manager): called
-    /// for every key press, from Mosaic's own controls and, forwarded by WebView2, from Chromium
-    /// pages, before any control acts on it. Return true to consume the key. While it is set the
-    /// built-in v0.1 table (<see cref="Shortcuts"/>) is not consulted. Called on the UI thread
-    /// from inside the key event: do slow or re-entrant work later (WebView2 waits meanwhile).
+    /// Optional: called for every key press before any control acts on it, and for the
+    /// shortcuts pressed in Chromium pages. Return true to consume the key. Without it, keys in
+    /// Mosaic's own UI go to the productivity area's <c>KeyboardAccelerator</c>s on
+    /// <see cref="Root"/>, and keys from Chromium pages to its shortcut manager
+    /// (<c>ShortcutManager.Perform</c>), so there is one table. Called on the UI thread from
+    /// inside the key event: do slow or re-entrant work later.
     /// </summary>
     public Func<VirtualKey, ShortcutModifiers, bool>? KeyHandler { get; set; }
 
     /// <summary>
-    /// The key combinations <see cref="KeyHandler"/> wants from inside Chromium pages, where
-    /// they are otherwise the page's (WebView2 does not pass them to the window). Defaults to the
-    /// built-in table; whoever sets <see cref="KeyHandler"/> sets this too. Applies to pages
-    /// loaded afterwards.
+    /// The key combinations taken from inside Chromium pages, where they are otherwise the
+    /// page's (WebView2 does not pass them to the window). Follows the shortcut manager's active
+    /// bindings; whoever sets <see cref="KeyHandler"/> may set it. Applies to pages loaded afterwards.
     /// </summary>
     public IReadOnlyCollection<(VirtualKey Key, ShortcutModifiers Modifiers)> PageShortcuts
     {
         get => [.. chromium.ForwardedShortcuts.Select(pair => ((VirtualKey)pair.Key, pair.Modifiers))];
         set => chromium.ForwardedShortcuts = [.. value.Select(pair => ((int)pair.Key, pair.Modifiers))];
-    }
-
-    private static (int, ShortcutModifiers)[] BuiltInShortcuts()
-    {
-        var all = new List<(int, ShortcutModifiers)>();
-        for (int key = 1; key < 255; key++)
-        {
-            for (int modifiers = 0; modifiers < 8; modifiers++)
-            {
-                if (Shortcuts.Match(key, (ShortcutModifiers)modifiers) is not null) all.Add((key, (ShortcutModifiers)modifiers));
-            }
-        }
-        return [.. all];
     }
 
     /// <summary>Runs a shortcut that came from inside a Chromium page.</summary>
@@ -174,7 +165,8 @@ public sealed class MainWindow : Window
             handler(key, modifiers);
             return;
         }
-        if (Shortcuts.Match((int)key, modifiers) is { } command) DispatcherQueue.TryEnqueue(() => model.Execute(command));
+        var combo = new Mosaic.Core.Productivity.KeyCombo((int)key, modifiers);
+        DispatcherQueue.TryEnqueue(() => model.Productivity.Shortcuts.Perform(combo));
     }
 
     /// <summary>The window's messages, for areas that need one WinUI does not surface.</summary>
@@ -497,15 +489,7 @@ public sealed class MainWindow : Window
         if (Down(VirtualKey.Shift)) modifiers |= ShortcutModifiers.Shift;
         if (Down(VirtualKey.Menu)) modifiers |= ShortcutModifiers.Alt;
 
-        if (KeyHandler is { } handler)
-        {
-            if (handler(e.Key, modifiers)) e.Handled = true;
-            return;
-        }
-        if (Shortcuts.Match((int)e.Key, modifiers) is not { } command) return;
-        // Handled: neither a text box nor Chromium acts on the key as well.
-        e.Handled = true;
-        // Not from inside the handler: WebView2 waits while a forwarded key is being handled.
-        DispatcherQueue.TryEnqueue(() => model.Execute(command));
+        // Without a handler the productivity area's accelerators on Root take the key.
+        if (KeyHandler is { } handler && handler(e.Key, modifiers)) e.Handled = true;
     }
 }

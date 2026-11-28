@@ -47,29 +47,6 @@ internal sealed partial class SingleInstance : IDisposable
     public bool IsFirst { get; }
 
     /// <summary>
-    /// The addresses among command-line arguments: web and file URLs, and paths of files that
-    /// exist (as file URLs). Switches (<c>--…</c>) are not addresses.
-    /// </summary>
-    public static IReadOnlyList<string> AddressesIn(IEnumerable<string> arguments)
-    {
-        var addresses = new List<string>();
-        foreach (var argument in arguments)
-        {
-            if (argument.Length == 0 || argument.StartsWith("--", StringComparison.Ordinal)) continue;
-            if (Uri.TryCreate(argument, UriKind.Absolute, out var uri)
-                && uri.Scheme is "http" or "https" or "file" or "about" && !uri.IsUnc)
-            {
-                addresses.Add(uri.IsFile ? uri.AbsoluteUri : argument);
-            }
-            else if (File.Exists(argument))
-            {
-                addresses.Add(new Uri(Path.GetFullPath(argument)).AbsoluteUri);
-            }
-        }
-        return addresses;
-    }
-
-    /// <summary>
     /// Second instance: passes <paramref name="payload"/> to the running Mosaic and, if
     /// <paramref name="activate"/>, asks it to come to the front. Falls back to bringing its
     /// window forward directly when it does not answer.

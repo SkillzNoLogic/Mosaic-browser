@@ -76,6 +76,10 @@ public sealed class App : Application, IXamlMetadataProvider
         // first Chromium tab is created later, once the window is up.
         if (model.Blocker.IsAvailable) chromium.RequestFilter = model.Blocker.Filter;
 
+        // Areas that work on Chromium tabs' cores and controls.
+        WebView2Engine.CoreCreated += Features.Downloads.DownloadsMounts.AttachChromium;
+        model.ChromiumAudioProvider = browser => browser is WebView2Browser webView ? new Features.Tabs.WebView2Audio(webView.View) : null;
+
         GeckoHostMode? hostMode = arguments.Contains(OwnedGeckoHostSwitch, StringComparer.OrdinalIgnoreCase) ? GeckoHostMode.Owned : null;
         var shown = window = new MainWindow(model, chromium, settings, hostMode);
 

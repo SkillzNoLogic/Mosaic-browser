@@ -1,42 +1,22 @@
-using System.Text.Json;
 using Mosaic.Core.Browser;
+using Mosaic.Core.WindowsIntegration;
 
 namespace Mosaic.App;
 
 /// <summary>
-/// What a launch asks for, as the single-instance channel carries it: made by a second launch
-/// (<see cref="Payload"/>), applied by the running Mosaic (<see cref="Apply"/>), and applied to
-/// the first launch's own command line (<see cref="ApplyLaunch"/>).
+/// What a launch asks for (the system area's <see cref="ActivationRequest"/>: pages, files,
+/// jump-list tasks, notifications), as the single-instance channel carries it: made by a second
+/// launch (<see cref="Payload"/>), applied by the running Mosaic (<see cref="Apply"/>), and
+/// applied to the first launch's own command line once the window is up (<see cref="ApplyLaunch"/>).
 /// </summary>
-/// <remarks>
-/// For now: the addresses on the command line (<see cref="SingleInstance.AddressesIn"/>), each
-/// opened in a new tab. When the system area's <c>ActivationRequest</c> is merged, the three
-/// bodies become
-/// <c>ActivationRequest.Parse(args, Environment.CommandLine, Environment.CurrentDirectory, File.Exists).ToPayload()</c>,
-/// <c>ActivationRequest.FromPayload(payload)?.ApplyTo(model)</c> and
-/// <c>ActivationRequest.Parse(…).ApplyTo(model)</c>.
-/// </remarks>
 internal static class Activation
 {
-    public static string Payload(string[] args) => JsonSerializer.Serialize(SingleInstance.AddressesIn(args));
+    private static ActivationRequest Parse(string[] args) =>
+        ActivationRequest.Parse(args, Environment.CommandLine, Environment.CurrentDirectory, File.Exists);
 
-    public static void Apply(string payload, BrowserModel model)
-    {
-        string[]? addresses;
-        try
-        {
-            addresses = JsonSerializer.Deserialize<string[]>(payload);
-        }
-        catch (JsonException)
-        {
-            return;
-        }
-        // Only what a command line could have asked for.
-        foreach (var address in SingleInstance.AddressesIn(addresses ?? [])) model.NewTab(address);
-    }
+    public static string Payload(string[] args) => Parse(args).ToPayload();
 
-    public static void ApplyLaunch(string[] args, BrowserModel model)
-    {
-        foreach (var address in SingleInstance.AddressesIn(args)) model.NewTab(address);
-    }
+    public static void Apply(string payload, BrowserModel model) => ActivationRequest.FromPayload(payload)?.ApplyTo(model);
+
+    public static void ApplyLaunch(string[] args, BrowserModel model) => Parse(args).ApplyTo(model);
 }
