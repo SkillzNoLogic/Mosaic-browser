@@ -6,6 +6,7 @@ using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Mosaic.Core.Browser;
+using Mosaic.Core.Privacy;
 using Mosaic.Core.Shell;
 using Windows.System;
 
@@ -23,8 +24,8 @@ internal sealed class AddressField : Grid
     private readonly TextBox box;
     private readonly FontIcon icon;
     private readonly Border frame;
-    private readonly Popup popup;
-    private readonly ListView list;
+    private Popup? popup;
+    private ListView? list;
     private readonly AddressBarStyle style;
     private CancellationTokenSource? query;
     private bool settingText;
@@ -133,6 +134,54 @@ internal sealed class AddressField : Grid
         };
         Children.Add(frame);
 
+
+        box.GotFocus += (_, _) =>
+        {
+            Model.BeginAddressEditing();
+            frame.BorderBrush = theme.Accent;
+            frame.BorderThickness = new Thickness(theme.ProminentFocusRings ? 3 : 2);
+            box.SelectAll();
+        };
+        box.LostFocus += (_, _) =>
+        {
+            frame.BorderBrush = theme.ControlStroke;
+            frame.BorderThickness = new Thickness(1);
+            Close();
+            Model.EndAddressEditing();
+            Refresh();
+        };
+        box.TextChanged += (_, _) =>
+        {
+            if (!settingText && box.FocusState != FocusState.Unfocused) _ = QueryAsync(box.Text);
+        };
+        box.PreviewKeyDown += OnKeyDown;
+        SizeChanged += (_, _) => PlacePopup();
+
+        PropertyChangedEventHandler handler = (_, e) =>
+        {
+            if (e.PropertyName is null or nameof(BrowserModel.AddressText) or nameof(BrowserModel.AddressKind) or nameof(BrowserModel.SearchEngine)
+                or nameof(BrowserModel.SelectedTab) or nameof(BrowserModel.IsEditingAddress))
+            {
+                Refresh();
+            }
+        };
+        Loaded += (_, _) =>
+        {
+            Model.PropertyChanged += handler;
+            Refresh();
+        };
+        Unloaded += (_, _) =>
+        {
+            Model.PropertyChanged -= handler;
+            Close();
+        };
+    }
+
+    /// <summary>The suggestions popup, built when the first suggestions arrive (not at start-up).</summary>
+    private void EnsurePopup()
+    {
+        if (popup is not null) return;
+        var theme = shell.Theme;
         list = new ListView
         {
             SelectionMode = ListViewSelectionMode.Single,
@@ -161,46 +210,6 @@ internal sealed class AddressField : Grid
         popup.Opened += (_, _) => FeatureMounts.CoverPage("shell.suggestions", true);
         popup.Closed += (_, _) => FeatureMounts.CoverPage("shell.suggestions", false);
         Children.Add(popup);
-
-        box.GotFocus += (_, _) =>
-        {
-            Model.BeginAddressEditing();
-            frame.BorderBrush = theme.Accent;
-            frame.BorderThickness = new Thickness(theme.ProminentFocusRings ? 3 : 2);
-            box.SelectAll();
-        };
-        box.LostFocus += (_, _) =>
-        {
-            frame.BorderBrush = theme.ControlStroke;
-            frame.BorderThickness = new Thickness(1);
-            Close();
-            Model.EndAddressEditing();
-            Refresh();
-        };
-        box.TextChanged += (_, _) =>
-        {
-            if (!settingText && box.FocusState != FocusState.Unfocused) _ = QueryAsync(box.Text);
-        };
-        box.PreviewKeyDown += OnKeyDown;
-        SizeChanged += (_, _) => PlacePopup();
-
-        PropertyChangedEventHandler handler = (_, e) =>
-        {
-            if (e.PropertyName is null or nameof(BrowserModel.AddressText) or nameof(BrowserModel.AddressKind) or nameof(BrowserModel.SearchEngine))
-            {
-                Refresh();
-            }
-        };
-        Loaded += (_, _) =>
-        {
-            Model.PropertyChanged += handler;
-            Refresh();
-        };
-        Unloaded += (_, _) =>
-        {
-            Model.PropertyChanged -= handler;
-            Close();
-        };
     }
 
     /// <summary>Gives the field keyboard focus (Ctrl+L, Alt+D, F6, a new tab).</summary>
@@ -214,13 +223,15 @@ internal sealed class AddressField : Grid
 
     private void Refresh()
     {
-        icon.Glyph = System.Icons.Glyph(Model.AddressKind switch
-        {
-            AddressKind.Secure => "lock",
-            AddressKind.Web => "globe",
-            _ => "magnifyingglass",
-        });
-        AutomationProperties.SetHelpText(box, Model.AddressKind == AddressKind.Secure ? "Connection is secure" : "");
+        // The privacy area's padlock: secure, not secure, local network; search while typing.
+        var security = Model.SelectedConnectionSecurity;
+        var lockName = Model.IsEditingAddress ? null : security.IconName();
+        icon.Glyph = System.Icons.Glyph(lockName ?? (Model.AddressKind == AddressKind.Search ? "magnifyingglass" : "globe"));
+        icon.Foreground = security == ConnectionSecurity.Insecure && lockName is not null ? shell.Theme.AccentText : shell.Theme.SecondaryText;
+        var label = security.Label();
+        AutomationProperties.SetHelpText(box, label);
+        ToolTipService.SetToolTip(icon, label.Length > 0 ? label : null);
+        AutomationProperties.SetItemStatus(box, label);
         box.PlaceholderText = Model.AddressPlaceholder;
         if (!Model.IsEditingAddress && box.Text != Model.AddressText)
         {
@@ -237,7 +248,7 @@ internal sealed class AddressField : Grid
         {
             case VirtualKey.Enter:
                 e.Handled = true;
-                if (popup.IsOpen && list.SelectedItem is FrameworkElement { Tag: AddressSuggestion s }) Open(s, alt);
+                if (popup is { IsOpen: true } && list?.SelectedItem is FrameworkElement { Tag: AddressSuggestion s }) Open(s, alt);
                 else if (box.Text.Trim().Length > 0)
                 {
                     var text = box.Text;
@@ -248,7 +259,7 @@ internal sealed class AddressField : Grid
                 break;
             case VirtualKey.Escape:
                 e.Handled = true;
-                if (popup.IsOpen)
+                if (popup is { IsOpen: true })
                 {
                     Close();
                 }
@@ -260,11 +271,11 @@ internal sealed class AddressField : Grid
                     Model.FocusContent();
                 }
                 break;
-            case VirtualKey.Down when popup.IsOpen:
+            case VirtualKey.Down when popup is { IsOpen: true } && list is not null:
                 e.Handled = true;
                 list.SelectedIndex = Math.Min(list.Items.Count - 1, list.SelectedIndex + 1);
                 break;
-            case VirtualKey.Up when popup.IsOpen:
+            case VirtualKey.Up when popup is { IsOpen: true } && list is not null:
                 e.Handled = true;
                 list.SelectedIndex = Math.Max(-1, list.SelectedIndex - 1);
                 break;
@@ -305,6 +316,8 @@ internal sealed class AddressField : Grid
 
     private void Show(IReadOnlyList<AddressSuggestion> rows)
     {
+        EnsurePopup();
+        var list = this.list!;
         list.Items.Clear();
         var theme = shell.Theme;
         foreach (var row in rows.Take(10))
@@ -330,11 +343,12 @@ internal sealed class AddressField : Grid
             return;
         }
         PlacePopup();
-        popup.IsOpen = true;
+        popup!.IsOpen = true;
     }
 
     private void PlacePopup()
     {
+        if (popup is null) return;
         if (popup.Child is FrameworkElement panel)
         {
             panel.Width = Math.Max(ActualWidth, 360);
@@ -346,7 +360,7 @@ internal sealed class AddressField : Grid
     private void Close()
     {
         query?.Cancel();
-        popup.IsOpen = false;
+        if (popup is not null) popup.IsOpen = false;
     }
 
     public AddressBarStyle Style => style;

@@ -93,6 +93,8 @@ function Shot([string]$Name) {
     Start-Sleep -Milliseconds 700
     try { Send 'screenshot' (Join-Path $OutputDirectory "window-$Name.png") | Out-Null } catch { Write-Host "    (screenshot $Name failed: $($_.Exception.Message))" }
     try { Send 'screenCapture' (Join-Path $OutputDirectory "screen-$Name.png") | Out-Null } catch { }
+    # What XAML itself renders (no engine page): evidence independent of the compositor's capture.
+    try { Send 'shellScreenshot' (Join-Path $OutputDirectory "xaml-$Name.png") 30 | Out-Null } catch { Write-Host "    (shellScreenshot $Name failed: $($_.Exception.Message))" }
 }
 
 function Shell($State) { Get-MosaicProperty $State 'shell' }
@@ -235,6 +237,23 @@ try {
         Shot 'appearance-dark-pink'
     }
 
+    Check 'Light/dark switched with Settings open (as on the Mosaics page)' {
+        Send 'openSettings' 'mosaics' | Out-Null
+        Send 'mosaicSet' 'scheme=light' | Out-Null
+        Wait-For 'shell-settings-light' 'light with Settings open' { param($s) (Get-MosaicProperty (Shell $s) 'visibleTheme') -eq 'Light' } | Out-Null
+        Send 'mosaicSet' 'scheme=dark' | Out-Null
+        Wait-For 'shell-settings-dark' 'dark with Settings open' { param($s) (Get-MosaicProperty (Shell $s) 'visibleTheme') -eq 'Dark' } | Out-Null
+        Shot 'settings-mosaics-dark'
+        Send 'closeSettings' | Out-Null
+    }
+
+    Check 'Extensions: showExtensions opens and closes Settings > Extensions' {
+        Send 'showExtensions' 'true' | Out-Null
+        Wait-For 'shell-extensions-open' 'Settings at Extensions' { param($s) (Get-MosaicProperty $s 'settingsCategory') -eq 'extensions' } | Out-Null
+        Send 'showExtensions' 'false' | Out-Null
+        Wait-For 'shell-extensions-closed' 'Settings closed' { param($s) (Get-MosaicProperty $s 'settingsCategory') -eq '' } | Out-Null
+    }
+
     Check 'Layout export and import (macOS format)' {
         $file = Join-Path $OutputDirectory 'edge-layout.json'
         Send 'exportLayout' $file | Out-Null
@@ -245,11 +264,22 @@ try {
         $s = Wait-For 'shell-imported' 'the imported layout' { param($s) (Get-MosaicProperty (Get-MosaicProperty (Get-MosaicProperty $s 'layout') 'appearance') 'accent') -eq '#E8458B' }
     }
 
+    Check 'Blocker popover from showBlocker' {
+        Send 'mosaic' 'chrome' | Out-Null
+        Send 'showBlocker' 'true' | Out-Null
+        Wait-For 'shell-blocker' 'the blocker popover (page covered)' { param($s) @(Get-MosaicProperty (Shell $s) 'pageCovers' | Where-Object { $_ -match 'blocker' }).Count -gt 0 } | Out-Null
+        Shot 'blocker-popover'
+        Send 'showBlocker' 'false' | Out-Null
+        Wait-For 'shell-blocker-closed' 'the popover to close' { param($s) @(Get-MosaicProperty (Shell $s) 'pageCovers' | Where-Object { $_ -match 'blocker' }).Count -eq 0 } | Out-Null
+    }
+
     Check 'Gallery of every Mosaic and settings page, light and dark' {
         $gallery = Join-Path $OutputDirectory 'gallery'
         $reply = Send 'shellGallery' $gallery 420
         $files = @(Get-MosaicProperty $reply 'files')
+        $failedScenes = @(Get-MosaicProperty $reply 'failed' | Where-Object { $_ })
         Write-Host "    $($files.Count) images"
+        if ($failedScenes.Count -gt 0) { Write-Host "    not captured: $($failedScenes -join '; ')" }
         if ($files.Count -lt 20) { throw "Only $($files.Count) gallery images." }
     }
 
@@ -267,6 +297,7 @@ catch {
 finally {
     try { if ($script:App -and -not $script:App.HasExited) { Send-MosaicCommand -Do 'quit' -ReplyTimeoutSeconds 10 | Out-Null } } catch { }
     if ($script:App -and -not $script:App.WaitForExit(20000)) { Stop-Process -Id $script:App.Id -Force -ErrorAction SilentlyContinue }
+    elseif ($script:App -and $script:App.ExitCode -ne 0) { $script:Failures += "quit: Mosaic exited with code $($script:App.ExitCode) (0x$('{0:X8}' -f $script:App.ExitCode))" }
     $env:MOSAIC_DATA_DIR = $saved.Data
     $env:MOSAIC_GECKO_EXE = $saved.Gecko
     Remove-Item -LiteralPath $data -Recurse -Force -ErrorAction SilentlyContinue

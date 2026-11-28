@@ -53,10 +53,11 @@ internal static class ShellCapture
         yield return ("settings-search", edge, null, false);
     }
 
-    public static async Task<JsonArray> GalleryAsync(ShellRoot root, string folder)
+    public static async Task<(JsonArray Written, JsonArray Failed)> GalleryAsync(ShellRoot root, string folder)
     {
         var model = root.Model;
         var written = new JsonArray();
+        var failed = new JsonArray();
         var settingsBefore = model.SettingsPage;
         var collapsedBefore = model.ShellSettings.SidebarCollapsed;
         Directory.CreateDirectory(folder);
@@ -66,6 +67,7 @@ internal static class ShellCapture
             {
                 foreach (var scheme in new[] { ColorSchemePreference.Light, ColorSchemePreference.Dark })
                 {
+                    File.AppendAllText(Path.Combine(folder, "gallery.log"), $"{DateTime.UtcNow:HH:mm:ss.fff} {name} {scheme.Raw()}\n");
                     root.LayoutOverride = layout;
                     root.SchemeOverride = layout.HasGXStyling ? ColorSchemePreference.Dark : scheme;
                     if (layout.HasGXStyling && scheme == ColorSchemePreference.Light) continue;
@@ -88,8 +90,16 @@ internal static class ShellCapture
                     root.UpdateOverlays();
                     await Settle(root);
                     var path = Path.Combine(folder, $"shell-{name}-{scheme.Raw()}.png");
-                    await CaptureAsync(root, path);
-                    written.Add(path);
+                    // One scene that cannot be captured must not cost the rest.
+                    var capture = CaptureAsync(root, path);
+                    if (await Task.WhenAny(capture, Task.Delay(TimeSpan.FromSeconds(20))) == capture && capture.IsCompletedSuccessfully)
+                    {
+                        written.Add(path);
+                    }
+                    else
+                    {
+                        failed.Add($"{name}-{scheme.Raw()}: {(capture.IsFaulted ? capture.Exception?.InnerException?.Message : "timed out")}");
+                    }
                 }
             }
         }
@@ -104,18 +114,20 @@ internal static class ShellCapture
             root.ScheduleRebuild();
             root.UpdateOverlays();
         }
-        return written;
+        return (written, failed);
     }
 
     /// <summary>Lets layout and rendering finish (a few frames).</summary>
     public static async Task Settle(FrameworkElement root)
     {
+        // Normal priority with a deadline: a busy queue (an animation, a page rebuilding itself)
+        // must delay a capture, not stop the gallery.
         for (var i = 0; i < 2; i++)
         {
             var done = new TaskCompletionSource();
-            root.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => done.TrySetResult());
-            await done.Task;
-            await Task.Delay(80);
+            root.DispatcherQueue.TryEnqueue(() => done.TrySetResult());
+            await Task.WhenAny(done.Task, Task.Delay(1500));
+            await Task.Delay(100);
         }
         root.UpdateLayout();
     }

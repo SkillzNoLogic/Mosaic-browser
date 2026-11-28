@@ -59,6 +59,9 @@ public sealed class ShellRoot : Grid
     private bool rebuildScheduled;
     private string? backdropKind;
     private ShellComponents components;
+    private string? appliedOverrides;
+    private FrameworkElement? currentCaptionRow;
+    private bool overlaysBuilt;
 
     public BrowserModel Model { get; }
     public Window Window { get; }
@@ -80,6 +83,8 @@ public sealed class ShellRoot : Grid
 
     public int TitleBarPassthroughCount => titleBar.PassthroughCount;
 
+    public bool PageFullScreen => window.IsPageFullScreen;
+
     public string BackdropKind => window.EffectiveMaterial ?? backdropKind ?? "Solid";
 
     private readonly WindowApi window;
@@ -91,6 +96,8 @@ public sealed class ShellRoot : Grid
         titleBar = new TitleBarBridge(window);
         this.window = new WindowApi(window);
         this.window.OnMaterialChanged(ScheduleRebuild);
+        this.window.OnPageFullScreenChanged(() => ShellUi.Later(DispatcherQueue, ScheduleRebuild));
+        window.Closed += (_, _) => ShellUi.WindowClosed = true;
         components = new ShellComponents(this);
         ShellUi.RegisterGlyphs();
         AutomationProperties.SetName(this, "Mosaic");
@@ -124,7 +131,6 @@ public sealed class ShellRoot : Grid
         Place(noticeHost, 2, MainColumn);
         Place(peekHost, 1, 0, rowSpan: 2, columnSpan: 5);
         peekHost.IsHitTestVisible = true;
-        BuildOverlays();
 
         titleRowHost.Name = "TitleRow";
         AutomationProperties.SetName(titleRowHost, "Title bar");
@@ -143,12 +149,22 @@ public sealed class ShellRoot : Grid
             workspace = Model.SelectedWorkspaceId;
             ScheduleRebuild();
         };
-        Theme.SystemSettingsChanged += () => DispatcherQueue.TryEnqueue(ScheduleRebuild);
-        ActualThemeChanged += (_, _) => ScheduleRebuild();
+        Theme.SystemSettingsChanged += () => ShellUi.Later(DispatcherQueue, ScheduleRebuild);
+        // Only "Use Windows setting" follows the system's light/dark.
+        ActualThemeChanged += (_, _) =>
+        {
+            if ((SchemeOverride ?? EffectiveLayout.Appearance.ColorScheme) == ColorSchemePreference.System) ScheduleRebuild();
+        };
         Loaded += (_, _) =>
         {
-            ScheduleRebuild();
+            // The chrome was built for the first frame already; rebuild only if the system's
+            // light/dark (now known) differs from the guess made before the window existed.
+            var scheme = SchemeOverride ?? EffectiveLayout.Appearance.ColorScheme;
+            if (scheme == ColorSchemePreference.System && (ActualTheme == ElementTheme.Dark) != IsDark) ScheduleRebuild();
+            else titleBar.Attach(currentCaptionRow ?? titleRowHost, Plan.CaptionRowHeight, Theme);
             UpdateOverlays();
+            // Other areas' overlays are not part of the first frame.
+            ShellUi.Later(DispatcherQueue, BuildOverlays, Microsoft.UI.Dispatching.DispatcherQueuePriority.Low);
         };
         KeyDown += OnKeyDown;
         AddAccelerators();
@@ -168,9 +184,9 @@ public sealed class ShellRoot : Grid
     /// <summary>Rebuilds the chrome once, soon, however many changes arrive meanwhile.</summary>
     public void ScheduleRebuild()
     {
-        if (rebuildScheduled) return;
+        if (rebuildScheduled || ShellUi.WindowClosed) return;
         rebuildScheduled = true;
-        DispatcherQueue.TryEnqueue(() =>
+        ShellUi.Later(DispatcherQueue, () =>
         {
             rebuildScheduled = false;
             Plan = Rebuild();
@@ -201,7 +217,16 @@ public sealed class ShellRoot : Grid
             _ => IsLoaded ? ActualTheme == ElementTheme.Dark : Application.Current.RequestedTheme == ApplicationTheme.Dark,
         };
         Theme.Update(layout, settings, IsDark);
-        Theme.ApplyResourceOverrides(Resources);
+        // The window's own root follows too, so Mica (and anything the window draws) takes the
+        // Mosaic's light/dark rather than the app's.
+        if (Window is MainWindow main && main.Root.RequestedTheme != RequestedTheme) main.Root.RequestedTheme = RequestedTheme;
+        // Re-assigning theme resources makes the whole tree re-resolve them: only when they change.
+        var overrides = $"{Theme.HighContrast}";
+        if (overrides != appliedOverrides)
+        {
+            Theme.ApplyResourceOverrides(Resources);
+            appliedOverrides = overrides;
+        }
         components = new ShellComponents(this);
         addressFields.Clear();
         menuButton = null;
@@ -328,7 +353,24 @@ public sealed class ShellRoot : Grid
         startHost.Background = NewTabBackground(layout);
 
         BuildPeek(plan);
-        titleBar.Attach(captionRow, plan.CaptionRowHeight, Theme);
+        if (window.IsPageFullScreen)
+        {
+            // Page full screen (engine area): only the page, edge to edge.
+            titleRowHost.Visibility = Visibility.Collapsed;
+            headerHost.Visibility = Visibility.Collapsed;
+            foreach (var column in ColumnDefinitions.Where((_, i) => i != MainColumn)) column.Width = new GridLength(0);
+            peekHost.Children.Clear();
+            foreach (var host in new[] { pageHost, settingsHost, internalHost, startHost })
+            {
+                host.Margin = new Thickness(0);
+                host.CornerRadius = new CornerRadius(0);
+            }
+            glow.BorderThickness = new Thickness(0);
+            return plan;
+        }
+        headerHost.Visibility = Visibility.Visible;
+        currentCaptionRow = captionRow;
+        if (IsLoaded) titleBar.Attach(captionRow, plan.CaptionRowHeight, Theme);
         return plan;
     }
 
@@ -576,6 +618,8 @@ public sealed class ShellRoot : Grid
 
     private void BuildOverlays()
     {
+        if (overlaysBuilt) return;
+        overlaysBuilt = true;
         var stack = new StackPanel { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Spacing = 8, Margin = new Thickness(12) };
         foreach (var (id, make) in FeatureMounts.Overlays)
         {
@@ -618,11 +662,17 @@ public sealed class ShellRoot : Grid
         // the shell still only touches its views there.
         if (!DispatcherQueue.HasThreadAccess)
         {
-            DispatcherQueue.TryEnqueue(() => OnModelChanged(sender, e));
+            ShellUi.Later(DispatcherQueue, () => OnModelChanged(sender, e));
             return;
         }
+        if (ShellUi.WindowClosed) return;
         switch (e.PropertyName)
         {
+            case nameof(BrowserModel.SettingsPage) when Model.SettingsPage != SettingsCategory.Extensions && Model.ShowExtensions:
+                Model.ShowExtensions = false;
+                UpdateOverlays();
+                break;
+            case nameof(BrowserModel.SettingsQuery) when Model.SettingsPage is not null:
             case nameof(BrowserModel.SettingsPage):
             case nameof(BrowserModel.SelectedTab):
             case nameof(BrowserModel.AddressText):
@@ -634,10 +684,19 @@ public sealed class ShellRoot : Grid
             case nameof(BrowserModel.Notice):
                 UpdateNotice();
                 break;
-            case nameof(BrowserModel.ShowExtensions) when Model.ShowExtensions:
-                // The extensions window is gone: Settings › Extensions replaces it (as on macOS).
-                Model.ShowExtensions = false;
-                Model.ShowSettings(SettingsCategory.Extensions);
+            case nameof(BrowserModel.ShowExtensions):
+                // The extensions window is gone: Settings › Extensions stands for it (as on macOS),
+                // and closing one closes the other.
+                if (Model.ShowExtensions && Model.SettingsPage != SettingsCategory.Extensions) Model.ShowSettings(SettingsCategory.Extensions);
+                else if (!Model.ShowExtensions && Model.SettingsPage == SettingsCategory.Extensions) Model.DismissSettings();
+                break;
+            case nameof(BrowserModel.ShowBlocker):
+                // The blocker's popover, from its button (or Ctrl+Shift+B / automation).
+                if (blockerButton is { IsLoaded: true, Flyout: { } flyout } button)
+                {
+                    if (Model.ShowBlocker) flyout.ShowAt(button);
+                    else flyout.Hide();
+                }
                 break;
         }
     }
@@ -824,6 +883,10 @@ public sealed class ShellRoot : Grid
 
     internal void RegisterMenuButton(Button button) => menuButton = button;
 
+    private Button? blockerButton;
+
+    internal void RegisterBlockerButton(Button button) => blockerButton = button;
+
     /// <summary>The title row's controls moved (tabs added or resized): recompute its clickable regions.</summary>
     internal void TitleBarChanged() => titleBar.Schedule();
 
@@ -834,7 +897,7 @@ public sealed class ShellRoot : Grid
         if (!Model.AllowsFocusChanges) return;
         if (!DispatcherQueue.HasThreadAccess)
         {
-            DispatcherQueue.TryEnqueue(FocusAddressField);
+            ShellUi.Later(DispatcherQueue, FocusAddressField);
             return;
         }
         foreach (var reference in addressFields)
@@ -860,7 +923,7 @@ public sealed class ShellRoot : Grid
             {
                 var child = VisualTreeHelper.GetChild(element, i);
                 if (child is UIElement { Visibility: not Visibility.Visible }) continue;
-                if (child is Control { IsTabStop: true } control && control is not ScrollViewer and not ListView)
+                if (child is Control { IsTabStop: true } control && control is not ListView)
                 {
                     var name = AutomationProperties.GetName(control);
                     if (string.IsNullOrWhiteSpace(name))
