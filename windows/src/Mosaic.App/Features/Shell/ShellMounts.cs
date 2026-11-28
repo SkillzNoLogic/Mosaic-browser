@@ -135,9 +135,9 @@ internal static class ShellMounts
             case "shellGallery":
                 if (Current is not { } galleryRoot) return AutomationRegistry.Error("The shell is not showing.");
                 if (value.Length == 0) return AutomationRegistry.Error("shellGallery needs a folder to write to.");
-                JsonArray? files = null;
-                await OnUi(galleryRoot, async () => files = await ShellCapture.GalleryAsync(galleryRoot, value));
-                return new AutomationReply(new JsonObject { ["ok"] = true, ["files"] = files }.ToJsonString());
+                JsonArray? files = null, failed = null;
+                await OnUi(galleryRoot, async () => (files, failed) = await ShellCapture.GalleryAsync(galleryRoot, value));
+                return new AutomationReply(new JsonObject { ["ok"] = true, ["files"] = files, ["failed"] = failed }.ToJsonString());
             default:
                 return null;
         }

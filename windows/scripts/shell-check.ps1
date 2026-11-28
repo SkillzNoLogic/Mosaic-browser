@@ -93,6 +93,8 @@ function Shot([string]$Name) {
     Start-Sleep -Milliseconds 700
     try { Send 'screenshot' (Join-Path $OutputDirectory "window-$Name.png") | Out-Null } catch { Write-Host "    (screenshot $Name failed: $($_.Exception.Message))" }
     try { Send 'screenCapture' (Join-Path $OutputDirectory "screen-$Name.png") | Out-Null } catch { }
+    # What XAML itself renders (no engine page): evidence independent of the compositor's capture.
+    try { Send 'shellScreenshot' (Join-Path $OutputDirectory "xaml-$Name.png") 30 | Out-Null } catch { Write-Host "    (shellScreenshot $Name failed: $($_.Exception.Message))" }
 }
 
 function Shell($State) { Get-MosaicProperty $State 'shell' }
@@ -249,7 +251,9 @@ try {
         $gallery = Join-Path $OutputDirectory 'gallery'
         $reply = Send 'shellGallery' $gallery 420
         $files = @(Get-MosaicProperty $reply 'files')
+        $failedScenes = @(Get-MosaicProperty $reply 'failed' | Where-Object { $_ })
         Write-Host "    $($files.Count) images"
+        if ($failedScenes.Count -gt 0) { Write-Host "    not captured: $($failedScenes -join '; ')" }
         if ($files.Count -lt 20) { throw "Only $($files.Count) gallery images." }
     }
 

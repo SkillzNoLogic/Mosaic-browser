@@ -53,10 +53,11 @@ internal static class ShellCapture
         yield return ("settings-search", edge, null, false);
     }
 
-    public static async Task<JsonArray> GalleryAsync(ShellRoot root, string folder)
+    public static async Task<(JsonArray Written, JsonArray Failed)> GalleryAsync(ShellRoot root, string folder)
     {
         var model = root.Model;
         var written = new JsonArray();
+        var failed = new JsonArray();
         var settingsBefore = model.SettingsPage;
         var collapsedBefore = model.ShellSettings.SidebarCollapsed;
         Directory.CreateDirectory(folder);
@@ -88,8 +89,16 @@ internal static class ShellCapture
                     root.UpdateOverlays();
                     await Settle(root);
                     var path = Path.Combine(folder, $"shell-{name}-{scheme.Raw()}.png");
-                    await CaptureAsync(root, path);
-                    written.Add(path);
+                    // One scene that cannot be captured must not cost the rest.
+                    var capture = CaptureAsync(root, path);
+                    if (await Task.WhenAny(capture, Task.Delay(TimeSpan.FromSeconds(20))) == capture && capture.IsCompletedSuccessfully)
+                    {
+                        written.Add(path);
+                    }
+                    else
+                    {
+                        failed.Add($"{name}-{scheme.Raw()}: {(capture.IsFaulted ? capture.Exception?.InnerException?.Message : "timed out")}");
+                    }
                 }
             }
         }
@@ -104,7 +113,7 @@ internal static class ShellCapture
             root.ScheduleRebuild();
             root.UpdateOverlays();
         }
-        return written;
+        return (written, failed);
     }
 
     /// <summary>Lets layout and rendering finish (a few frames).</summary>
