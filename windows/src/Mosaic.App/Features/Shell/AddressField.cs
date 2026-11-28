@@ -93,6 +93,24 @@ internal sealed class AddressField : Grid
             reload.Width = reload.Height = height - 6;
             trailing.Children.Add(reload);
         }
+        // Page buttons that live in the field, as Edge's do: the passwords key (passwords area)
+        // and reader view (productivity area).
+        foreach (var id in style == AddressBarStyle.Compact ? ["passwords"] : new[] { "passwords", "reader" })
+        {
+            if (!FeatureMounts.Components.TryGetValue(id, out var make)) continue;
+            try
+            {
+                if (make(Model) is FrameworkElement view)
+                {
+                    view.VerticalAlignment = VerticalAlignment.Center;
+                    trailing.Children.Add(view);
+                }
+            }
+            catch
+            {
+                // The field works without it.
+            }
+        }
         if (embedsStar)
         {
             var star = new ShellComponents(shell).Make(new RegionItem(-1, ShellComponent.BookmarkStar), ShellRegion.Toolbar);

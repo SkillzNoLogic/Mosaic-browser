@@ -2,6 +2,8 @@ using System.Runtime.CompilerServices;
 using Microsoft.UI.Xaml;
 using Mosaic.Core.Browser;
 using Mosaic.Core.Canvas;
+using Mosaic.Core.Shell;
+using Mosaic.App.Features.Shell;
 
 namespace Mosaic.App.Features.Canvas;
 
@@ -25,6 +27,9 @@ internal static class CanvasMounts
         FeatureMounts.Startup.Add(("canvas", (_, window) => Window = window));
         CanvasAutomation.Register();
         CanvasServices.ShowEditor = Show;
+        CanvasServices.ShowMosaicsSettings ??= model => model.ShowSettings(SettingsCategory.Mosaics);
+        // The shell paints the window background with this when set (mesh, angular, strength, Raw).
+        ShellBackgrounds.Renderer = GradientBrushes.For;
     }
 
     /// <summary>Opens the editor in a mode (automation's <c>canvasMode</c>, the Mosaics page's buttons).</summary>
@@ -36,7 +41,7 @@ internal static class CanvasMounts
             return;
         }
         // Already showing the editor: the page follows the controller's mode.
-        if (model.SelectedTab?.Url.StartsWith("mosaic://" + Host, StringComparison.OrdinalIgnoreCase) == true) return;
-        model.Navigate("mosaic://" + Host);
+        if (model.ShellInternalPage == Host) return;
+        model.OpenInternalPage(Host);
     }
 }

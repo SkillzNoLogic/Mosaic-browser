@@ -1,7 +1,7 @@
 using System.Text.Json.Nodes;
 using Mosaic.Core.Browser;
 using Mosaic.Core.Canvas;
-using Mosaic.Core.Canvas.Interim;
+using Mosaic.Core.Shell;
 using Mosaic.Core.Tests.Browser;
 using Key = Mosaic.Core.Canvas.CanvasController.KeyDirection;
 using Target = Mosaic.Core.Canvas.CanvasController.GradientTarget;
@@ -486,6 +486,25 @@ public class CanvasAutomationTests
         Assert.Single((await h.StateAsync())["configurations"]!.AsArray());
         Assert.False((bool)(await h.SendAsync("configApply", "nothing"))["ok"]!);
         await h.Canvas.Canvas.FlushAsync();
+    });
+
+    [Fact]
+    public void TheWorkspaceComesFromTabsAndTheStoreIsTheShells() => TestLoop.Run(() =>
+    {
+        using var fixture = new BrowserFixture();
+        var model = fixture.Model;
+        var (id, name) = CanvasServices.SelectedWorkspace(model);
+        Assert.Equal(model.SelectedWorkspace.Id.ToString().ToUpperInvariant(), id);
+        Assert.Equal(model.SelectedWorkspace.Name, name);
+        var host = new MosaicStoreHost(model.Mosaics);
+        var canvas = new CanvasController(host, Path.Combine(Path.GetTempPath(), "mosaic-canvas-" + Guid.NewGuid().ToString("N"), "c.json"),
+            () => CanvasServices.SelectedWorkspace(model));
+        canvas.Target = CanvasController.GradientTarget.Workspace;
+        canvas.Studio.Use();
+        Assert.True(model.Mosaics.Layout.Appearance.WorkspaceBackgrounds.ContainsKey(id));
+        var spec = model.Mosaics.Layout.Appearance.NewTabSpec(id);
+        Assert.Null(spec);  // plain by default
+        return Task.CompletedTask;
     });
 
     [Fact]
