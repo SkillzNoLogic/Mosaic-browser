@@ -19,6 +19,12 @@ namespace Mosaic.App.Features.Library;
 /// </summary>
 internal static class LibraryMounts
 {
+    /// <summary>
+    /// The shell's way to open Settings › Search (set by the shell's mounts). The library's Core
+    /// already opens it with <c>model.ShowSettings</c>; this runs afterwards when set.
+    /// </summary>
+    public static Action<BrowserModel>? OpenSearchSettings { get; set; }
+
     [ModuleInitializer]
     internal static void Register()
     {
@@ -42,6 +48,7 @@ internal static class LibraryMounts
         var library = model.Library;  // no I/O: the database opens when something needs it
         library.BookmarkEditorRequested += (id, isNew) =>
             BookmarkEditor.Show(model, id, isNew ? "Bookmark Added" : "Edit Bookmark", BookmarkStar.Visible);
+        library.SearchSettingsRequested += () => OpenSearchSettings?.Invoke(model);
         if (window.Content is UIElement content) AddShortcuts(content, library);
         else window.Activated += WhenActivated;
 

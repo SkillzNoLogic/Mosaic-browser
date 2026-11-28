@@ -6,7 +6,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Mosaic.Core.Canvas;
-using Mosaic.Core.Canvas.Interim;
+using Mosaic.Core.Shell;
 using Windows.UI;
 
 namespace Mosaic.App.Features.Canvas;
@@ -45,16 +45,17 @@ internal static class GradientImageCache
         return shape;
     }
 
-    private static string Key(GradientSpec shape, int width, int aspectBucket) =>
-        $"{width}:{aspectBucket}:{Gradients.JsonKey(shape)}";
+    private static string Key(GradientSpec shape, int width, int aspectBucket, (bool White, double Opacity)? overlay = null) =>
+        $"{width}:{aspectBucket}:{overlay}:{Gradients.JsonKey(shape)}";
 
-    public static WriteableBitmap? Cached(GradientSpec gradient, int width, double aspect, out string key, out GradientSpec shape, out double bucketAspect)
+    public static WriteableBitmap? Cached(GradientSpec gradient, int width, double aspect, out string key, out GradientSpec shape, out double bucketAspect,
+        (bool White, double Opacity)? overlay = null)
     {
         shape = Shape(gradient);
         var bucket = (int)Math.Round((double.IsFinite(aspect) && aspect > 0 ? aspect : 1.6) * 50);
         bucket = Math.Max(bucket, 1);
         bucketAspect = bucket / 50.0;
-        key = Key(shape, width, bucket);
+        key = Key(shape, width, bucket, overlay);
         if (!images.TryGetValue(key, out var image)) return null;
         order.Remove(key);
         order.AddFirst(key);
@@ -62,12 +63,17 @@ internal static class GradientImageCache
     }
 
     /// <summary>The image, from the cache or rendered off the UI thread (call on the UI thread).</summary>
-    public static async Task<WriteableBitmap?> GetAsync(GradientSpec gradient, int width, double aspect)
+    public static async Task<WriteableBitmap?> GetAsync(GradientSpec gradient, int width, double aspect, (bool White, double Opacity)? overlay = null)
     {
-        if (Cached(gradient, width, aspect, out var key, out var shape, out var bucketAspect) is { } hit) return hit;
+        if (Cached(gradient, width, aspect, out var key, out var shape, out var bucketAspect, overlay) is { } hit) return hit;
         if (!pending.TryGetValue(key, out var task))
         {
-            task = Task.Run(() => GradientRaster.Render(shape, width, bucketAspect));
+            task = Task.Run(() =>
+            {
+                var rendered = GradientRaster.Render(shape, width, bucketAspect);
+                if (overlay is { } o) GradientRaster.Blend(rendered.Pixels, o.White, o.Opacity);
+                return rendered;
+            });
             pending[key] = task;
         }
         (byte[] Pixels, int Width, int Height) rendered;
@@ -254,5 +260,38 @@ public sealed class GradientBackground : Grid
             Microsoft.UI.Xaml.Controls.Canvas.SetTop(tile, i / columns * side);
         }
         grainLayer.Clip = new RectangleGeometry { Rect = new Windows.Foundation.Rect(0, 0, ActualWidth, ActualHeight) };
+    }
+}
+
+/// <summary>
+/// Gradient backgrounds as brushes, for surfaces that take a brush (the shell's window
+/// background: <c>ShellBackgrounds.Renderer</c>). The brush is returned at once and its image
+/// arrives from the thread pool; strength is the brush's opacity over the window colour and the
+/// light/dark adaptation is baked into the pixels. Grain needs an element
+/// (<see cref="GradientBackground"/>), so a brush shows the gradient without it.
+/// </summary>
+public static class GradientBrushes
+{
+    /// <summary>A brush for a gradient background, or null for anything else (left to the caller).</summary>
+    public static Brush? For(BackgroundSpec spec, bool dark)
+    {
+        if (spec.Kind != BackgroundKind.Gradient) return null;
+        var g = spec.Gradient;
+        var aspect = CanvasMounts.Window?.Bounds is { Height: > 0 } b ? b.Width / b.Height : 1.6;
+        var overlay = GradientRaster.Adaptation(g, dark);
+        var brush = new ImageBrush { Stretch = Stretch.Fill, Opacity = Math.Clamp(g.Opacity, 0.1, 1) };
+        if (GradientImageCache.Cached(g, GradientRaster.BackgroundWidth, aspect, out _, out _, out _, overlay) is { } hit)
+        {
+            brush.ImageSource = hit;
+            return brush;
+        }
+        _ = Fill(brush, g, aspect, overlay);
+        return brush;
+    }
+
+    private static async Task Fill(ImageBrush brush, GradientSpec g, double aspect, (bool White, double Opacity)? overlay)
+    {
+        try { brush.ImageSource = await GradientImageCache.GetAsync(g, GradientRaster.BackgroundWidth, aspect, overlay); }
+        catch (Exception) { /* the window keeps its plain colour */ }
     }
 }

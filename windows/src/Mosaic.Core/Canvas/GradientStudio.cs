@@ -1,4 +1,4 @@
-using Mosaic.Core.Canvas.Interim;
+using Mosaic.Core.Shell;
 
 // The Gradient Studio's working state and edits (macOS keeps these in GradientStudioView's
 // @State; here they live in Core so the WinUI view stays thin and automation and tests can

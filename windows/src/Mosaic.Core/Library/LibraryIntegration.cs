@@ -13,14 +13,14 @@ namespace Mosaic.Core.Library;
 /// </summary>
 public static class LibraryIntegration
 {
-    private static readonly ConditionalWeakTable<AddressSuggestion, LibrarySuggestion> rows = new();
     private static int registered;
 
     public static void Register()
     {
         if (Interlocked.Exchange(ref registered, 1) == 1) return;
-        AddressSuggestions.Provider = Suggestions;
-        AddressSuggestions.Open = Open;
+        // The shell's own bridge (ShellLibraryBridge) does the same; whichever registers first stays.
+        AddressSuggestions.Provider ??= Suggestions;
+        AddressSuggestions.Open ??= Open;
         ProductivityIntegration.TopSites = (model, limit) => model.Library.TopSites(limit);
         PaletteRegistry.Register("library", PaletteActions);
         PaletteRegistry.RegisterSearch("library", PaletteSearch);
@@ -48,15 +48,13 @@ public static class LibraryIntegration
             SuggestionKind.Bookmark => "bookmark",
             _ => "history",
         };
-        var row = new AddressSuggestion(suggestion.Title, suggestion.Url ?? suggestion.Value, kind,
-            suggestion.Detail.Length > 0 ? suggestion.Detail : null);
-        rows.AddOrUpdate(row, suggestion);
-        return row;
+        return new AddressSuggestion(suggestion.Title, suggestion.Url ?? suggestion.Value, kind,
+            suggestion.Detail.Length > 0 ? suggestion.Detail : null) { Source = suggestion };
     }
 
     public static void Open(BrowserModel model, AddressSuggestion row, bool inNewTab)
     {
-        if (rows.TryGetValue(row, out var suggestion))
+        if (row.Source is LibrarySuggestion suggestion)
         {
             model.Library.Open(suggestion, inNewTab);
             return;

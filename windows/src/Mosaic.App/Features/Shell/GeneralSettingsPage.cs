@@ -33,6 +33,17 @@ internal sealed class GeneralSettingsPage : Grid
             p => { settings.StartupPage = p; Validate(); }, "Mosaic opens with"));
         startupNote = kit.Note("Set a homepage below; until then Mosaic opens with the New Tab page.");
 
+        kit.Section("Default browser");
+        // The system area's card: whether Mosaic is the default, and the way to make it so.
+        try
+        {
+            kit.Stack.Children.Add(Mosaic.App.Features.System.DefaultBrowserCard.Create());
+        }
+        catch (Exception error)
+        {
+            kit.Note($"Default browser status is unavailable: {error.Message}");
+        }
+
         kit.Section("Homepage");
         var homepage = new TextBox { Text = settings.Homepage, PlaceholderText = "New Tab page", Width = 320, IsSpellCheckEnabled = false };
         AutomationProperties.SetName(homepage, "Homepage address");
