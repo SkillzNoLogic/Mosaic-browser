@@ -110,12 +110,12 @@ internal static class ShellCapture
     /// <summary>Lets layout and rendering finish (a few frames).</summary>
     public static async Task Settle(FrameworkElement root)
     {
-        for (var i = 0; i < 3; i++)
+        for (var i = 0; i < 2; i++)
         {
             var done = new TaskCompletionSource();
             root.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => done.TrySetResult());
             await done.Task;
-            await Task.Delay(120);
+            await Task.Delay(80);
         }
         root.UpdateLayout();
     }
