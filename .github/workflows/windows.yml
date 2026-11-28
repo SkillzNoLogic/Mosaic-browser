@@ -253,6 +253,13 @@ jobs:
         continue-on-error: true
         run: .\windows\scripts\smoke.ps1 -AppPath windows\publish\${{ matrix.rid }}\Mosaic.exe -OutputDirectory windows\artifacts\smoke\variant-owned -GeckoOnly -GeckoHostMode owned
 
+      - name: Library scenario
+        # library area: bookmarks, history from both engines, reading list, import/export and
+        # search keywords through the automation pipe (its own script, its own output folder).
+        if: always()
+        continue-on-error: true
+        run: .\windows\tests\Mosaic.Core.Tests\Library\Scenario\library-scenario.ps1 -AppPath windows\publish\${{ matrix.rid }}\Mosaic.exe -OutputDirectory windows\artifacts\smoke\library
+
       - name: Upload screenshots and logs
         if: always()
         uses: actions/upload-artifact@v7
