@@ -359,7 +359,10 @@ try {
         Invoke-Mosaic -Do 'privacy.settings' -Value 'clear' | Out-Null
         Save-Screenshot 'clear-browsing-data'
         $state = Get-State
-        "dialog requested: $($state.privacy.showClearBrowsingData)"
+        foreach ($kind in @('settings', 'clear', 'blocker')) {
+            Invoke-Mosaic -Do 'privacy.previewPane' -Value (Join-Path $OutputDirectory "preview-$kind.png") -Out $kind | Out-Null
+        }
+        "dialog requested: $($state.privacy.showClearBrowsingData); previews saved"
     }
 }
 finally {

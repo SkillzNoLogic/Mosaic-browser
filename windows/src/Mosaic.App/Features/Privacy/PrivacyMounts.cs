@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using Mosaic.Core.Browser;
 using Mosaic.Core.Privacy;
 using Mosaic.Core.Shell;
 
@@ -20,6 +21,7 @@ internal static class PrivacyMounts
     {
         FeatureMounts.SettingsPages[SettingsCategory.Privacy] = model => new PrivacySettingsPage(model);
         FeatureMounts.Components["blocker"] = model => new BlockerButton(model);
+        AutomationRegistry.Register(PrivacyPreview.HandleAsync);
         ShellBridge.Show = (model, category) => model.ShowSettings(category);
         ShellBridge.Dismiss = model => model.DismissSettings();
         FeatureMounts.Startup.Add(("privacy", (model, window) =>
