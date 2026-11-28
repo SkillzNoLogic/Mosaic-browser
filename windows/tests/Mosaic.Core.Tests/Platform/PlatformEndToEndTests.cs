@@ -257,6 +257,18 @@ public sealed class PlatformEndToEndTests : IDisposable
         Assert.Equal("chromium", PlatformApp.SelectedTab(failed)["engine"]!.GetValue<string>());
         Assert.Equal("Platform test page", PlatformApp.SelectedTab(failed)["title"]!.GetValue<string>());
         Assert.Contains("The page stays in Chromium", failed["notice"]!.GetValue<string>());
+
+        // The other way: Chromium reports the failed navigation, and the page stays in Mozilla.
+        server.Refuse = false;
+        await app.OkAsync("engine", "gecko");
+        await app.UntilAsync(state => state["platform"]!["lastSwitch"]!.GetValue<string>() == "committed to gecko", "the switch back to Gecko", 45);
+        server.Refuse = true;
+        await app.OkAsync("engine", "chromium");
+        var refused = await app.UntilAsync(state => state["platform"]!["lastSwitch"]!.GetValue<string>() is var s
+            && (s.StartsWith("failed", StringComparison.Ordinal) || s == "committed to chromium"), "the failing switch to Chromium", 60);
+        Assert.StartsWith("failed: Chromium could not load the page", refused["platform"]!["lastSwitch"]!.GetValue<string>());
+        Assert.Equal("gecko", PlatformApp.SelectedTab(refused)["engine"]!.GetValue<string>());
+        Assert.Contains("The page stays in Mozilla", refused["notice"]!.GetValue<string>());
     }
 
     [PlatformEndToEndFact]

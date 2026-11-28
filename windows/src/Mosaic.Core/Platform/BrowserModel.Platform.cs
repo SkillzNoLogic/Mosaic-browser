@@ -1,4 +1,3 @@
-using System.Runtime.CompilerServices;
 using System.Text.Json.Nodes;
 using Mosaic.Core.Extensions;
 using Mosaic.Core.Gecko;
@@ -69,20 +68,15 @@ public sealed partial class BrowserModel
     {
         try
         {
-            return Path.GetDirectoryName(Path.GetFullPath(SettingsFilePath(settings)));
+            return Path.GetDirectoryName(Path.GetFullPath(settings.FilePath));
         }
-        catch (Exception error) when (error is MissingFieldException or ArgumentException or NotSupportedException)
+        catch (Exception error) when (error is ArgumentException or NotSupportedException or PathTooLongException)
         {
             // Without knowing where the settings live, keep platform preferences in memory rather
             // than guess a folder (tests must never touch the real profile).
             return null;
         }
     }
-
-    // BrowserSettings belongs to the winui area and does not expose its path; read the field
-    // without reflection (trimming-safe). See the platform report: a public property would be nicer.
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "path")]
-    private static extern ref string SettingsFilePath(BrowserSettings settings);
 
     // ---- Engines ----
 
@@ -544,6 +538,7 @@ public sealed partial class BrowserModel
             browser.LoadStateChanged += OnLoadState;
             browser.BlockedCountChanged += OnBlocked;
             browser.Failed += OnFailed;
+            browser.NavigationFailed += OnNavigationFailed;
         }
 
         public string? Url { get; private set; }
@@ -563,6 +558,7 @@ public sealed partial class BrowserModel
             browser.LoadStateChanged -= OnLoadState;
             browser.BlockedCountChanged -= OnBlocked;
             browser.Failed -= OnFailed;
+            browser.NavigationFailed -= OnNavigationFailed;
         }
 
         private void OnTitle(string title) => Title = title;
@@ -592,6 +588,9 @@ public sealed partial class BrowserModel
         private void OnBlocked(int count) => Blocked = count;
 
         private void OnFailed(string reason) => Error = reason;
+
+        /// <summary>A network, DNS or certificate error: Chromium would show its error page instead of the page.</summary>
+        private void OnNavigationFailed(string url, string reason) => Error = reason;
     }
 }
 

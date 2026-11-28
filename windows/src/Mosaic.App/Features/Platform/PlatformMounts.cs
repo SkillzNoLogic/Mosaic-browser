@@ -42,7 +42,9 @@ internal static class PlatformMounts
             // Another area touched the services first; the default (Windows' display language) applies.
         }
         model.ActivatePlatform();
-        platform.Languages.ChromiumApplied = PlatformChromium.Applied;
+        // The WebView2 environment is created (by the winui area, on the first Chromium tab) with
+        // the list saved when Mosaic started: PlatformChromium.LanguageOptions().
+        platform.Languages.ChromiumApplied = platform.Languages.ChromiumOptions?.Value;
         platform.Updater.QuitRequested += window.Close;
         window.Closed += (_, _) =>
         {
