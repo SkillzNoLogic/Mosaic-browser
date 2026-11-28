@@ -15,6 +15,7 @@ public static class Program
     [STAThread]
     private static int Main(string[] args)
     {
+        Mosaic.Core.Performance.StartupTrace.Mark(Mosaic.Core.Performance.StartupTrace.Main);
         EnableTraceFile();
         var automated = args.Contains(Automation.Flag);
 

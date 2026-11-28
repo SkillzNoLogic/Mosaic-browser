@@ -11,6 +11,7 @@ using Mosaic.Core;
 using Mosaic.Core.Browser;
 using Mosaic.Core.Extensions;
 using Mosaic.Core.Gecko;
+using Mosaic.Core.Performance;
 
 namespace Mosaic.App;
 
@@ -55,6 +56,7 @@ public sealed class App : Application, IXamlMetadataProvider
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
+        StartupTrace.Mark(StartupTrace.AppLaunched);
         // Fluent controls' styles (there is no App.xaml to merge them in).
         Resources.MergedDictionaries.Add(new XamlControlsResources());
         var automated = arguments.Contains(Automation.Flag);
@@ -83,6 +85,7 @@ public sealed class App : Application, IXamlMetadataProvider
 
         GeckoHostMode? hostMode = arguments.Contains(OwnedGeckoHostSwitch, StringComparer.OrdinalIgnoreCase) ? GeckoHostMode.Owned : null;
         var shown = window = new MainWindow(model, chromium, settings, hostMode);
+        StartupTrace.Mark(StartupTrace.WindowCreated);
 
         if (automated)
         {
@@ -92,6 +95,7 @@ public sealed class App : Application, IXamlMetadataProvider
                 Task.Run(() => WindowCapture.SavePng(shown.Handle, path)));
             automationPipe = new AutomationPipe(automation, shown.Close);
             automationPipe.Start();
+            StartupTrace.Mark(StartupTrace.AutomationReady);
         }
         WindowAutomation.Register(shown);
 
@@ -110,7 +114,7 @@ public sealed class App : Application, IXamlMetadataProvider
         {
             try
             {
-                start(model, shown);
+                using (StartupTrace.Span("hook." + area)) start(model, shown);
             }
             catch (Exception error)
             {

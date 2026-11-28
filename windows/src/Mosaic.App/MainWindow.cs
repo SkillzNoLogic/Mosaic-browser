@@ -12,6 +12,7 @@ using Mosaic.App.Chromium;
 using Mosaic.App.Features;
 using Mosaic.App.Hosting;
 using Mosaic.Core.Browser;
+using Mosaic.Core.Gecko;
 using Windows.Graphics;
 using Windows.System;
 using Windows.UI;
@@ -303,6 +304,11 @@ public sealed class MainWindow : Window
         }
         if (args.DidSizeChange) UpdateInteractiveRegions();
         if (args.DidPresenterChange) PageFullScreenChanged?.Invoke();
+        // Gecko's state is polled rarely while nobody can see it (no fast timers when hidden).
+        if (model.Gecko is GeckoEngine gecko)
+        {
+            gecko.InBackground = !AppWindow.IsVisible || overlapped.State == OverlappedPresenterState.Minimized;
+        }
     }
 
     private void SavePlacement()

@@ -155,11 +155,13 @@ public sealed partial class BrowserModel : ObservableObject
         gecko.Stopped += GeckoStopped;
         gecko.StatusChanged += GeckoStatusChanged;
         Blocker = new ContentBlocker(gecko, settings, blocker, this.time);
-        gecko.OnStarted = async () =>
+        gecko.OnStarted = () =>
         {
-            // The blocker first, so the very first page is already filtered.
-            await Blocker.ConfigureGeckoAsync();
-            await extensions.LoadAllIntoGeckoAsync();
+            // perf: the first page does not wait. Compiling the blocker's lists inside Gecko and
+            // loading every extension took ~3.7 s on CI before the first Gecko page could load;
+            // both now run alongside it (the blocker applies to requests from then on).
+            GeckoSetup = ConfigureGeckoAsync();
+            return Task.CompletedTask;
         };
         // "Add to Mosaic" turns into "Reinstall" once the listing's extension is installed.
         extensions.PropertyChanged += (_, _) => UpdatePresentation();
@@ -172,6 +174,23 @@ public sealed partial class BrowserModel : ObservableObject
     }
 
     public IGeckoEngine Gecko { get; }
+
+    /// <summary>The blocker and extensions being set up in a Gecko that just started (tests await it).</summary>
+    internal Task GeckoSetup { get; private set; } = Task.CompletedTask;
+
+    private async Task ConfigureGeckoAsync()
+    {
+        try
+        {
+            await Blocker.ConfigureGeckoAsync();
+            await Extensions.LoadAllIntoGeckoAsync();
+        }
+        catch (Exception error)
+        {
+            // Gecko keeps running; it is only missing what failed (each reports its own state).
+            System.Diagnostics.Trace.TraceError($"[BrowserModel] Setting up Gecko failed: {error}");
+        }
+    }
     public ExtensionManager Extensions { get; }
     public ContentBlocker Blocker { get; }
 
