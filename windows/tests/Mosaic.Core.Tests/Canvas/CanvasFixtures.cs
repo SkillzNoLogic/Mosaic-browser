@@ -75,7 +75,7 @@ internal static class CanvasFixtures
     public static double? Number(JsonValue v) => v.GetValueKind() == JsonValueKind.Number
         ? double.Parse(v.ToJsonString(), System.Globalization.CultureInfo.InvariantCulture) : null;
 
-    public static void AssertSameLayout(Mosaic.Core.Canvas.Interim.MosaicLayout expected, Mosaic.Core.Canvas.Interim.MosaicLayout? actual, string context = "")
+    public static void AssertSameLayout(Mosaic.Core.Shell.MosaicLayout expected, Mosaic.Core.Shell.MosaicLayout? actual, string context = "")
     {
         Assert.NotNull(actual);
         AssertSameJson(expected.ToJsonObject(), actual!.ToJsonObject(), context);

@@ -77,6 +77,7 @@ try {
 
     Write-Host 'Layout canvas'
     Invoke-Mosaic 'configRestoreAll' | Out-Null
+    Invoke-Mosaic 'mosaic' 'chrome' | Out-Null   # the shell's command: Chrome's layout has the buttons used below
     Invoke-Mosaic 'canvasMode' 'layout' | Out-Null
     $c = Get-Canvas
     Check 'canvas exists and is in layout mode' { $c.created -and $c.mode -eq 'layout' }

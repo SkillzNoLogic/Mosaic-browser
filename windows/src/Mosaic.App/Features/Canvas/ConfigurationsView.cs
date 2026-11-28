@@ -6,7 +6,7 @@ using Microsoft.UI.Xaml.Media;
 using Mosaic.App.Features.System;
 using Mosaic.Core.Browser;
 using Mosaic.Core.Canvas;
-using Mosaic.Core.Canvas.Interim;
+using Mosaic.Core.Shell;
 using Windows.Storage.Pickers;
 using Windows.System;
 
