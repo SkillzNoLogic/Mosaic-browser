@@ -190,7 +190,8 @@ public static class SystemIntegration
                     grid,
                 },
             },
-            ShouldConstrainToRootBounds = false,
+            // Inside Mosaic's window, so a window screenshot shows it.
+            ShouldConstrainToRootBounds = true,
         };
         gallery.Opening += (_, _) => FeatureMounts.CoverPage("system.iconGallery", true);
         gallery.Closed += (_, _) => FeatureMounts.CoverPage("system.iconGallery", false);

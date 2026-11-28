@@ -25,13 +25,12 @@ internal sealed class AppNotificationPresenter : INotificationPresenter
     {
         this.dispatcher = dispatcher;
         this.fallback = fallback;
+        bool supported;
+        try { supported = AppNotificationManager.IsSupported(); }
+        catch (Exception) { supported = false; }
         try
         {
-            if (!AppNotificationManager.IsSupported())
-            {
-                status = "unsupported";
-                return;
-            }
+            // Registration is tried even when IsSupported says no: it is the authoritative test.
             manager = AppNotificationManager.Default;
             manager.NotificationInvoked += OnInvoked;
             var icon = Path.Combine(AppContext.BaseDirectory, "Assets", "Mosaic.png");
@@ -44,9 +43,13 @@ internal sealed class AppNotificationPresenter : INotificationPresenter
         catch (Exception error)
         {
             manager = null;
-            status = "failed: " + error.Message;
+            status = (supported ? "app notifications failed: " : "app notifications unsupported: ") + error.Message;
+            legacy = LegacyToasts.TryCreate(dispatcher, Deliver);
+            if (legacy is not null) status = "ready (Windows toast)";
         }
     }
+
+    private LegacyToasts? legacy;
 
     public static bool Registered { get; private set; }
 
@@ -57,7 +60,7 @@ internal sealed class AppNotificationPresenter : INotificationPresenter
     {
         get
         {
-            if (manager is null) return status;
+            if (manager is null) return legacy?.Status ?? status;
             try
             {
                 return manager.Setting switch
@@ -75,8 +78,17 @@ internal sealed class AppNotificationPresenter : INotificationPresenter
 
     public NotificationResult Show(NotificationRequest request)
     {
+        if (manager is null && legacy is not null) return legacy.Show(request);
         if (manager is null) return Fallback(request, status);
         var current = Status;
+        if (current == "disabled: " + AppNotificationSetting.Unsupported)
+        {
+            // The platform cannot show app notifications here (not a user's choice): fall back.
+            legacy ??= LegacyToasts.TryCreate(dispatcher, Deliver);
+            if (legacy is not null && legacy.Status.StartsWith("ready", StringComparison.Ordinal)) return legacy.Show(request);
+            return Fallback(request, "app notifications unsupported; " + (legacy?.Status ?? "Windows toasts unavailable"));
+        }
+        // Turned off by the user or by policy: respected, only recorded.
         if (current != "ready") return new NotificationResult(false, current);
 
         var builder = new AppNotificationBuilder().AddText(request.Title);
@@ -100,7 +112,11 @@ internal sealed class AppNotificationPresenter : INotificationPresenter
             : new NotificationResult(false, "failed: the system did not accept the notification");
     }
 
-    public void Remove(string area, string tag) => _ = manager?.RemoveByTagAndGroupAsync(tag, area);
+    public void Remove(string area, string tag)
+    {
+        if (manager is not null) _ = manager.RemoveByTagAndGroupAsync(tag, area);
+        else legacy?.Remove(area, tag);
+    }
 
     /// <summary>Unregisters the click handler (Windows then starts a new Mosaic for clicks).</summary>
     public static void Shutdown()
@@ -136,11 +152,12 @@ internal sealed class AppNotificationPresenter : INotificationPresenter
         }
     }
 
-    private void Deliver(AppNotificationActivatedEventArgs args)
+    private void Deliver(AppNotificationActivatedEventArgs args) => Deliver(new NotificationActivation(
+        new Dictionary<string, string>(args.Arguments),
+        args.UserInput is { } input ? new Dictionary<string, string>(input) : new Dictionary<string, string>()));
+
+    private void Deliver(NotificationActivation activation)
     {
-        var activation = new NotificationActivation(
-            new Dictionary<string, string>(args.Arguments),
-            args.UserInput is { } input ? new Dictionary<string, string>(input) : new Dictionary<string, string>());
         if (dispatcher is null || dispatcher.HasThreadAccess) UserNotifications.Deliver(activation);
         else dispatcher.TryEnqueue(() =>
         {

@@ -514,7 +514,7 @@ public sealed partial class BrowserModel : ObservableObject
                 browser.Load(url);
                 break;
             case EngineKind.Chromium:
-                AttachChromium(tab, chromium.CreateBrowser(url));
+                AttachChromium(tab, CreateChromiumBrowser(tab, url)); // privacy: a private tab gets an InPrivate browser
                 break;
             default:
                 tab.GeckoWork = LoadInGeckoAsync(url, tab, tab.GeckoWork, tab.GeckoGeneration);
@@ -709,6 +709,7 @@ public sealed partial class BrowserModel : ObservableObject
             Notice = ChromiumUnavailableReason;
             return;
         }
+        if (RefusesEngineSwitch(kind)) return; // privacy: private tabs stay on Chromium
         if (PlatformBeginSafeSwitch(kind)) return;  // platform: keeps the page until the other engine has loaded it
         SetEnginePreference(kind, remember: true);
         if (selectedTab is not { } tab || tab.Engine == kind) return;
@@ -795,7 +796,8 @@ public sealed partial class BrowserModel : ObservableObject
         };
         browser.NewTabRequested += url =>
         {
-            if (Current()) OpenLinkedTab(url, tab);  // tabs: next to its opener, in its group
+            if (!Current() || SuppressesPopup(tab, url)) return; // engine: pop-up blocking
+            OpenLinkedTab(url, tab);  // tabs: next to its opener, in its group
         };
         browser.BlockedCountChanged += count =>
         {
@@ -950,6 +952,9 @@ public sealed partial class BrowserModel : ObservableObject
                 ToggleBlocker();
                 break;
             case var tabs when tabs.StartsWith("tabs.", StringComparison.Ordinal): HandleTabsEvent(tabs); break;  // tabs: Ctrl+Shift+T, Ctrl+Shift+A, Ctrl+1–9
+            default:
+                HandlePrivacyEvent(eventType); // privacy: Ctrl+Shift+N inside Gecko opens a private tab
+                break;
         }
     }
 

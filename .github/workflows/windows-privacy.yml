@@ -1,0 +1,81 @@
+# The privacy area's checks on a Windows runner: publishes Mosaic (x64) and runs
+# windows/src/Mosaic.App/Features/Privacy/Checks/privacy-checks.ps1 against it (cosmetic filtering
+# and the dashboard in both engines, tracking stripping, HTTPS-only, private tabs, site data,
+# clearing, DNS over HTTPS, screenshots). Runs only for the privacy branch; the qa area's e2e
+# suite takes over once it is on CI.
+name: Windows privacy checks
+
+on:
+  push:
+    branches: ['win2/privacy']
+    paths:
+      - 'windows/**'
+      - 'Resources/gecko/**'
+      - '.github/workflows/windows-privacy.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: powershell
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+  DOTNET_NOLOGO: '1'
+
+jobs:
+  privacy:
+    name: Privacy checks (x64)
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.x'
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+
+      - name: Cache NuGet packages
+        uses: actions/cache@v6
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('windows/**/*.csproj', 'windows/Directory.Build.props') }}
+          restore-keys: |
+            nuget-${{ runner.os }}-
+
+      - name: Build the content blocker
+        run: .\windows\scripts\bootstrap.ps1 -BlockerOnly
+
+      - name: Publish win-x64
+        run: .\windows\scripts\build.ps1 -Runtime win-x64 -SkipTests
+
+      - name: Install the Gecko engine (Firefox ESR)
+        continue-on-error: true
+        run: .\windows\scripts\bootstrap.ps1 -SkipBlocker
+
+      - name: Privacy checks
+        run: |
+          $gecko = Join-Path $env:LOCALAPPDATA 'Mosaic\Engines\Firefox\firefox.exe'
+          if (-not (Test-Path -LiteralPath $gecko)) { $gecko = Join-Path $env:ProgramFiles 'Mozilla Firefox\firefox.exe' }
+          .\windows\src\Mosaic.App\Features\Privacy\Checks\privacy-checks.ps1 -AppPath windows\publish\win-x64\Mosaic.exe -GeckoExe $gecko -OutputDirectory windows\artifacts\privacy
+
+      - name: Upload results and screenshots
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: privacy-checks
+          path: |
+            windows/artifacts/privacy
+            !windows/artifacts/privacy/data/**
+          if-no-files-found: warn
+          retention-days: 7
