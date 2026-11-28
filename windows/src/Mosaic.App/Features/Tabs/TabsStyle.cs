@@ -125,7 +125,7 @@ internal static class TabsStyle
             FontWeight = FontWeights.SemiBold,
             Margin = new Thickness(0, 8, 0, 4),
         });
-        return new ScrollViewer { Content = content, HorizontalScrollMode = ScrollMode.Disabled };
+        return new ScrollViewer { Content = content, HorizontalScrollMode = ScrollMode.Disabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
     }
 
     public static string Minutes(int minutes)
