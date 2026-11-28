@@ -62,7 +62,7 @@ param(
     [ValidateRange(0, 50)] [int]$FirstRunIterations = 3,
     [ValidateRange(0, 50)] [int]$ColdIterations = 3,
     [ValidateRange(0, 50)] [int]$WarmIterations = 5,
-    [ValidateRange(0, 10)] [int]$MemoryIterations = 2,
+    [ValidateRange(0, 10)] [int]$MemoryIterations = 3,
     [ValidateRange(5, 600)] [int]$IdleSeconds = 30,
     [ValidateRange(2, 20)] [int]$Tabs = 10,
     [ValidateRange(0, 120)] [int]$SettleSeconds = 10
