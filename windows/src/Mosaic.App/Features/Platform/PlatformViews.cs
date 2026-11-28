@@ -56,6 +56,9 @@ internal sealed class GeckoMissingOverlay : PlatformPageless
         if (model.ChromiumAvailable && tab is { IsStartPage: false }) buttons.Children.Add(Button("Open in Chromium instead", () => model.SetEngine(EngineKind.Chromium)));
         buttons.HorizontalAlignment = HorizontalAlignment.Center;
         panel.Children.Add(buttons);
+        var settings = new HyperlinkButton { Content = "Engine settings…", HorizontalAlignment = HorizontalAlignment.Center };
+        settings.Click += (_, _) => model.ShowSettings(Mosaic.Core.Shell.SettingsCategory.Engine);
+        panel.Children.Add(settings);
     }
 }
 
@@ -92,7 +95,10 @@ internal sealed class ExtensionToolbarButtons : PlatformPageless
             };
             AutomationProperties.SetName(button, item.Name);
             ToolTipService.SetToolTip(button, item.Help);
-            button.Click += (_, _) => model.PerformExtensionToolbarItem(item);
+            button.Click += (_, _) =>
+            {
+                if (!model.PerformExtensionToolbarItem(item)) model.ShowSettings(Mosaic.Core.Shell.SettingsCategory.Extensions);
+            };
             panel.Children.Add(button);
         }
     }

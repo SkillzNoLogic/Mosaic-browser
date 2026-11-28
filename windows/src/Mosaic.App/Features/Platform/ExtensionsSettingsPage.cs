@@ -7,6 +7,7 @@ using Mosaic.App.Features.System;
 using Mosaic.Core.Browser;
 using Mosaic.Core.Extensions;
 using Mosaic.Core.Gecko;
+using Mosaic.Core.Shell;
 using static Mosaic.App.Features.Platform.PlatformUi;
 
 namespace Mosaic.App.Features.Platform;
@@ -45,7 +46,7 @@ internal sealed class ExtensionsSettingsPage : PlatformPage
         {
             panel.Children.Add(Card(Row(10,
                 Message("Extensions need the Mozilla engine, which is not installed.", Tone.Warning),
-                Button("Install…", () => model.Platform.Runtime.Install()))));
+                Button("Install…", () => model.ShowSettings(SettingsCategory.Engine)))));
         }
     }
 
@@ -130,9 +131,8 @@ internal sealed class ExtensionsSettingsPage : PlatformPage
         AutomationProperties.SetAccessibilityView((FrameworkElement)icon, Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw);
         ((FrameworkElement)icon).VerticalAlignment = VerticalAlignment.Top;
 
-        var title = Row(6, Text(item.Name, strong: true), new TextBlock { Text = item.Version, Foreground = Secondary, VerticalAlignment = VerticalAlignment.Center },
-            Badge(item.ManifestBadge), StateBadge(item));
-        var text = Column(3, title);
+        var title = Row(6, Text(item.Name, strong: true), new TextBlock { Text = item.Version, Foreground = Secondary, VerticalAlignment = VerticalAlignment.Center });
+        var text = Column(3, title, Row(6, Badge(item.ManifestBadge), StateBadge(item)));
         if (item.HasSummary) text.Children.Add(Note(item.Summary));
 
         var toggle = new ToggleSwitch { IsOn = item.IsEnabled, OnContent = "", OffContent = "", MinWidth = 0 };
@@ -155,13 +155,13 @@ internal sealed class ExtensionsSettingsPage : PlatformPage
         var actions = Row(8);
         if (item.HasPopup)
         {
-            var popup = Button("Open popup", () => _ = model.OpenExtensionPageAsync(extension, "popup"), help: "Opens in a Mozilla tab");
+            var popup = Button("Open popup", () => OpenPage(extension, "popup"), help: "Opens in a Mozilla tab");
             popup.IsEnabled = item.IsEnabled;
             actions.Children.Add(popup);
         }
         if (item.HasOptions)
         {
-            var options = Button("Options", () => _ = model.OpenExtensionPageAsync(extension, "options"));
+            var options = Button("Options", () => OpenPage(extension, "options"));
             options.IsEnabled = item.IsEnabled;
             actions.Children.Add(options);
         }
@@ -178,6 +178,13 @@ internal sealed class ExtensionsSettingsPage : PlatformPage
         if (isOpen) row.Children.Add(Details(item));
         AutomationProperties.SetName(row, $"{item.Name} {item.Version}");
         return row;
+    }
+
+    /// <summary>The page opens as a Mozilla tab, so settings make way for it.</summary>
+    private void OpenPage(InstalledExtension extension, string kind)
+    {
+        model.DismissSettings();
+        _ = model.OpenExtensionPageAsync(extension, kind);
     }
 
     private Border StateBadge(ExtensionItem item) =>

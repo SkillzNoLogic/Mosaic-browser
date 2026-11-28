@@ -488,6 +488,7 @@ public sealed partial class BrowserModel : ObservableObject
         tab.Failure = null;
         tab.IsLoading = true;
         tab.LastLoadRequest = time.GetUtcNow();
+        PlatformNoteLoad(tab, url);  // platform: an engine switch mid-navigation carries this address over
 
         if (InternalPageHost(url) is { } host)
         {
