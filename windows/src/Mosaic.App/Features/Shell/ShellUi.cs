@@ -23,6 +23,32 @@ internal static class ShellUi
         Add("tabs.vertical", "\uE8A9");
     }
 
+    /// <summary>Set once the window has closed: nothing of the shell may run after that.</summary>
+    internal static volatile bool WindowClosed;
+
+    /// <summary>
+    /// Runs <paramref name="action"/> soon on <paramref name="queue"/>. An exception there would
+    /// end the process (a stowed exception in the dispatcher), so it is traced instead, and nothing
+    /// runs once the window has closed.
+    /// </summary>
+    public static void Later(Microsoft.UI.Dispatching.DispatcherQueue queue, Action action,
+        Microsoft.UI.Dispatching.DispatcherQueuePriority priority = Microsoft.UI.Dispatching.DispatcherQueuePriority.Normal)
+    {
+        if (WindowClosed) return;
+        queue.TryEnqueue(priority, () =>
+        {
+            if (WindowClosed) return;
+            try
+            {
+                action();
+            }
+            catch (Exception error)
+            {
+                global::System.Diagnostics.Trace.TraceError($"[Shell] {error}");
+            }
+        });
+    }
+
     public static T Named<T>(this T element, string name, string? help = null) where T : FrameworkElement
     {
         AutomationProperties.SetName(element, name);

@@ -54,7 +54,7 @@ internal sealed class MosaicsSettingsPage : Grid
         }
         if (rebuildScheduled) return;
         rebuildScheduled = true;
-        DispatcherQueue.TryEnqueue(() =>
+        ShellUi.Later(DispatcherQueue, () =>
         {
             rebuildScheduled = false;
             Build();

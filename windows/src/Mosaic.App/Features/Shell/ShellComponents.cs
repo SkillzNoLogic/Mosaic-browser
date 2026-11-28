@@ -272,10 +272,6 @@ internal sealed class ShellComponents(ShellRoot shell)
         var button = new Button { Content = grid, Width = m.Button, Height = m.Button, Flyout = flyout }
             .Subtle(Theme, Math.Clamp(Theme.CornerRadius, 4, 10));
         shell.RegisterBlockerButton(button);
-        button.Loaded += (_, _) =>
-        {
-            if (Model.ShowBlocker) flyout.ShowAt(button);
-        };
         return Bound(button, b =>
         {
             icon.Opacity = Model.BlockerShield == BlockerShield.Off ? 0.45 : 1;

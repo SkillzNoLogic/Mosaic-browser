@@ -94,7 +94,8 @@ public sealed class ShellRoot : Grid
         titleBar = new TitleBarBridge(window);
         this.window = new WindowApi(window);
         this.window.OnMaterialChanged(ScheduleRebuild);
-        this.window.OnPageFullScreenChanged(() => DispatcherQueue.TryEnqueue(ScheduleRebuild));
+        this.window.OnPageFullScreenChanged(() => ShellUi.Later(DispatcherQueue, ScheduleRebuild));
+        window.Closed += (_, _) => ShellUi.WindowClosed = true;
         components = new ShellComponents(this);
         ShellUi.RegisterGlyphs();
         AutomationProperties.SetName(this, "Mosaic");
@@ -147,7 +148,7 @@ public sealed class ShellRoot : Grid
             workspace = Model.SelectedWorkspaceId;
             ScheduleRebuild();
         };
-        Theme.SystemSettingsChanged += () => DispatcherQueue.TryEnqueue(ScheduleRebuild);
+        Theme.SystemSettingsChanged += () => ShellUi.Later(DispatcherQueue, ScheduleRebuild);
         // Only "Use Windows setting" follows the system's light/dark.
         ActualThemeChanged += (_, _) =>
         {
@@ -176,9 +177,9 @@ public sealed class ShellRoot : Grid
     /// <summary>Rebuilds the chrome once, soon, however many changes arrive meanwhile.</summary>
     public void ScheduleRebuild()
     {
-        if (rebuildScheduled) return;
+        if (rebuildScheduled || ShellUi.WindowClosed) return;
         rebuildScheduled = true;
-        DispatcherQueue.TryEnqueue(() =>
+        ShellUi.Later(DispatcherQueue, () =>
         {
             rebuildScheduled = false;
             Plan = Rebuild();
@@ -651,9 +652,10 @@ public sealed class ShellRoot : Grid
         // the shell still only touches its views there.
         if (!DispatcherQueue.HasThreadAccess)
         {
-            DispatcherQueue.TryEnqueue(() => OnModelChanged(sender, e));
+            ShellUi.Later(DispatcherQueue, () => OnModelChanged(sender, e));
             return;
         }
+        if (ShellUi.WindowClosed) return;
         switch (e.PropertyName)
         {
             case nameof(BrowserModel.SettingsPage) when Model.SettingsPage != SettingsCategory.Extensions && Model.ShowExtensions:
@@ -885,7 +887,7 @@ public sealed class ShellRoot : Grid
         if (!Model.AllowsFocusChanges) return;
         if (!DispatcherQueue.HasThreadAccess)
         {
-            DispatcherQueue.TryEnqueue(FocusAddressField);
+            ShellUi.Later(DispatcherQueue, FocusAddressField);
             return;
         }
         foreach (var reference in addressFields)

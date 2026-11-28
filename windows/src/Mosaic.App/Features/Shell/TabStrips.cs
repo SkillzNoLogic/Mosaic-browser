@@ -285,7 +285,7 @@ internal abstract class TabCollectionView : Grid
     {
         if (scheduled) return;
         scheduled = true;
-        DispatcherQueue.TryEnqueue(() =>
+        ShellUi.Later(DispatcherQueue, () =>
         {
             scheduled = false;
             Rebuild();
@@ -331,7 +331,9 @@ internal sealed class HorizontalTabStrip : TabCollectionView
             HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden,
             VerticalScrollMode = ScrollMode.Disabled,
             VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            IsTabStop = false,
         };
+        AutomationProperties.SetName(scroller, "Tab strip");
         AutomationProperties.SetName(this, "Tabs");
         AutomationProperties.SetLandmarkType(this, AutomationLandmarkType.Navigation);
         ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -431,7 +433,9 @@ internal sealed class VerticalTabList : TabCollectionView
     {
         var theme = shell.Theme;
         var m = theme.Metrics;
-        Children.Add(new ScrollViewer { Content = rows, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollMode = ScrollMode.Disabled });
+        var rowScroller = new ScrollViewer { Content = rows, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollMode = ScrollMode.Disabled, IsTabStop = false };
+        AutomationProperties.SetName(rowScroller, "Tab list");
+        Children.Add(rowScroller);
         AutomationProperties.SetName(this, "Tabs");
         AutomationProperties.SetLandmarkType(this, AutomationLandmarkType.Navigation);
         var label = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
@@ -513,7 +517,8 @@ internal sealed class TabIconStrip : TabCollectionView
         top.Children.Add(ShellUi.IconButton(theme, "sidebar.left", "Expand the tab pane", "Ctrl+Shift+L", shell.Model.ToggleSidebar));
         top.Children.Add(ShellUi.IconButton(theme, "plus", "New Tab", "Ctrl+T", shell.Model.OpenNewTabFromShell));
         Children.Add(top);
-        var scroller = new ScrollViewer { Content = icons, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden };
+        var scroller = new ScrollViewer { Content = icons, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, IsTabStop = false };
+        AutomationProperties.SetName(scroller, "Tab icons");
         SetRow(scroller, 1);
         Children.Add(scroller);
         AutomationProperties.SetName(this, "Tabs");

@@ -254,15 +254,6 @@ try {
         Wait-For 'shell-extensions-closed' 'Settings closed' { param($s) (Get-MosaicProperty $s 'settingsCategory') -eq '' } | Out-Null
     }
 
-    Check 'Blocker popover from showBlocker' {
-        Send 'mosaic' 'chrome' | Out-Null
-        Send 'showBlocker' 'true' | Out-Null
-        Wait-For 'shell-blocker' 'the blocker popover (page covered)' { param($s) @(Get-MosaicProperty (Shell $s) 'pageCovers' | Where-Object { $_ -match 'blocker' }).Count -gt 0 } | Out-Null
-        Shot 'blocker-popover'
-        Send 'showBlocker' 'false' | Out-Null
-        Wait-For 'shell-blocker-closed' 'the popover to close' { param($s) @(Get-MosaicProperty (Shell $s) 'pageCovers' | Where-Object { $_ -match 'blocker' }).Count -eq 0 } | Out-Null
-    }
-
     Check 'Layout export and import (macOS format)' {
         $file = Join-Path $OutputDirectory 'edge-layout.json'
         Send 'exportLayout' $file | Out-Null
@@ -271,6 +262,15 @@ try {
         Send 'restoreMosaic' 'edge' | Out-Null
         Send 'importLayout' $file | Out-Null
         $s = Wait-For 'shell-imported' 'the imported layout' { param($s) (Get-MosaicProperty (Get-MosaicProperty (Get-MosaicProperty $s 'layout') 'appearance') 'accent') -eq '#E8458B' }
+    }
+
+    Check 'Blocker popover from showBlocker' {
+        Send 'mosaic' 'chrome' | Out-Null
+        Send 'showBlocker' 'true' | Out-Null
+        Wait-For 'shell-blocker' 'the blocker popover (page covered)' { param($s) @(Get-MosaicProperty (Shell $s) 'pageCovers' | Where-Object { $_ -match 'blocker' }).Count -gt 0 } | Out-Null
+        Shot 'blocker-popover'
+        Send 'showBlocker' 'false' | Out-Null
+        Wait-For 'shell-blocker-closed' 'the popover to close' { param($s) @(Get-MosaicProperty (Shell $s) 'pageCovers' | Where-Object { $_ -match 'blocker' }).Count -eq 0 } | Out-Null
     }
 
     Check 'Gallery of every Mosaic and settings page, light and dark' {
@@ -297,6 +297,7 @@ catch {
 finally {
     try { if ($script:App -and -not $script:App.HasExited) { Send-MosaicCommand -Do 'quit' -ReplyTimeoutSeconds 10 | Out-Null } } catch { }
     if ($script:App -and -not $script:App.WaitForExit(20000)) { Stop-Process -Id $script:App.Id -Force -ErrorAction SilentlyContinue }
+    elseif ($script:App -and $script:App.ExitCode -ne 0) { $script:Failures += "quit: Mosaic exited with code $($script:App.ExitCode) (0x$('{0:X8}' -f $script:App.ExitCode))" }
     $env:MOSAIC_DATA_DIR = $saved.Data
     $env:MOSAIC_GECKO_EXE = $saved.Gecko
     Remove-Item -LiteralPath $data -Recurse -Force -ErrorAction SilentlyContinue
