@@ -188,11 +188,18 @@ public class ReaderModeTests
         model.Platform.SafeEngineSwitching = true;  // as the app runs (platform area)
         await model.Productivity.StartAsync();
         var tab = fixture.OpenGeckoTab(Article);
-        fixture.Gecko.Report(Tab(tab.GeckoId!.Value, "about:reader?url=" + Uri.EscapeDataString(Article), selected: true));
+        var geckoId = tab.GeckoId!.Value;
+        fixture.Gecko.Report(Tab(geckoId, "about:reader?url=" + Uri.EscapeDataString(Article), selected: true));
         model.SetEngine(EngineKind.Chromium);
         await TestLoop.Settle();
         var browser = Assert.Single(fixture.Inner.Chromium.Created);
         Assert.Equal(Article, browser.Loads[0]);
+        // Gecko still reports its reader page (as on CI, run 46181151109): the tab has moved anyway.
+        fixture.Gecko.Report(Tab(geckoId, "about:reader?url=" + Uri.EscapeDataString(Article), selected: true));
+        await fixture.Time.AdvanceAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(EngineKind.Chromium, tab.Engine);
+        Assert.Equal(Article, tab.Url);
+        Assert.Contains([geckoId], fixture.Gecko.CallsTo("closeTab"));
     });
 
     [Fact]
