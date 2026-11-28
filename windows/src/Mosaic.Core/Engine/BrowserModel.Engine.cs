@@ -22,12 +22,6 @@ public sealed partial class BrowserModel
     /// </summary>
     public SitePermissionStore SitePermissions => Pages.Permissions;
 
-    /// <summary>
-    /// Mutes or unmutes <paramref name="tab"/>'s page in its engine (and keeps it muted if it
-    /// moves to the other engine). For the tabs area, which owns the mute state.
-    /// </summary>
-    public void ApplyMute(BrowserTab tab, bool muted) => Pages.ApplyMute(tab, muted);
-
     /// <summary>Where the page features keep their files; tests call this before first use of <see cref="Pages"/>.</summary>
     internal void ConfigurePages(PageFeaturesOptions options)
     {
@@ -41,7 +35,7 @@ public sealed partial class BrowserModel
     /// </summary>
     internal bool SuppressesPopup(BrowserTab tab, string url) => pages?.TakeSuppressedPopup(tab, url) ?? false;
 
-    internal DateTimeOffset Now => time.GetUtcNow();
+    // Now (the model's clock) is the tabs area's, in BrowserModel.Tabs.cs.
 
     internal Task Delay(TimeSpan delay) => Task.Delay(delay, time);
 }

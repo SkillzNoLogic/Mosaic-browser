@@ -169,8 +169,7 @@ public sealed partial class PageFeatures
         node is JsonArray array ? array.Select(Text).OfType<string>() : [];
 
     /// <summary>
-    /// While Gecko runs and has tabs: its zoom and mute, every couple of seconds. Mosaic decides
-    /// the mute; a zoom changed inside the Gecko window (its own Ctrl+wheel) is remembered too.
+    /// While Gecko runs and has tabs: its zoom, every couple of seconds: a zoom changed inside the Gecko window (its own Ctrl+wheel) is remembered too.
     /// </summary>
     private async Task PollGeckoActivityAsync(int generation)
     {
@@ -198,11 +197,6 @@ public sealed partial class PageFeatures
         {
             if (node is not JsonObject entry || TabForGeckoId(Int(entry["id"])) is not { } tab) continue;
             var state = StateOf(tab);
-            if (state.MuteManaged && entry["muted"] is JsonValue mutedValue && mutedValue.TryGetValue(out bool muted) && muted != state.Muted)
-            {
-                // Mosaic decides; put Gecko back in line if something else changed it.
-                ApplyMuteToEngine(tab, state.Muted);
-            }
             if (entry["zoom"] is JsonValue zoomValue && zoomValue.TryGetValue(out double zoom)
                 && Math.Abs(zoom - state.Zoom) > 0.005 && !tab.IsLoading
                 && model.Now - state.ZoomAppliedAt > ZoomReportGrace)

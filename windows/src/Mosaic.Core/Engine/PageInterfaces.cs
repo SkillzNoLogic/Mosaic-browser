@@ -33,8 +33,6 @@ public interface IChromiumPage
     /// <summary>Zooms the page (1 = 100 %), as browser zoom does: the layout viewport shrinks.</summary>
     void SetZoom(double factor);
 
-    void SetMuted(bool muted);
-
     /// <summary>Chromium's print preview (inside the page area).</summary>
     void Print();
 

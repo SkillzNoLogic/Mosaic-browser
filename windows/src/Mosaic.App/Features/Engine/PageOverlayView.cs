@@ -26,7 +26,7 @@ namespace Mosaic.App.Features.Engine;
 /// that covers WinUI content) without hiding it, which matters for the find bar. The popups are
 /// only as big as their cards, so the rest of the page stays clickable. The page is covered
 /// (<c>FeatureMounts.CoverPage</c>) only while a permission prompt asks something.
-/// The view also carries the page shortcuts (Ctrl+F, F3, Ctrl+Plus/Minus/0, Ctrl+P, F12…).
+/// The page shortcuts are productivity's (EngineMenus.RegisterShortcuts).
 /// </remarks>
 internal sealed class PageOverlayView : Grid
 {
@@ -59,7 +59,6 @@ internal sealed class PageOverlayView : Grid
         Children.Add(trailing);
         Children.Add(centre);
         trailing.Child = trailingStack;
-        EngineMenus.AddShortcuts(this, model);
 
         pages.PropertyChanged += PagesChanged;
         pages.FindFocusRequested += FocusFindField;

@@ -1,10 +1,9 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Input;
 using Mosaic.App.Features.System;
 using Mosaic.Core.Browser;
 using Mosaic.Core.Engine;
-using Windows.System;
+using Mosaic.Core.Productivity;
 
 namespace Mosaic.App.Features.Engine;
 
@@ -15,35 +14,6 @@ namespace Mosaic.App.Features.Engine;
 /// </summary>
 public static class EngineMenus
 {
-    /// <summary>MenuFlyout items for <paramref name="entries"/>; <paramref name="chosen"/> runs the picked one.</summary>
-    internal static IEnumerable<MenuFlyoutItemBase> Build(IReadOnlyList<PageMenuEntry> entries, Action<PageMenuEntry> chosen)
-    {
-        foreach (var entry in entries)
-        {
-            if (entry.IsSeparator)
-            {
-                yield return new MenuFlyoutSeparator();
-                continue;
-            }
-            if (entry.Children is { Count: > 0 } children)
-            {
-                var submenu = new MenuFlyoutSubItem { Text = entry.Label, IsEnabled = entry.IsEnabled };
-                foreach (var child in Build(children, chosen)) submenu.Items.Add(child);
-                yield return submenu;
-                continue;
-            }
-            MenuFlyoutItem item = entry.IsCheckable
-                ? new ToggleMenuFlyoutItem { IsChecked = entry.IsChecked }
-                : new MenuFlyoutItem();
-            item.Text = entry.Label;
-            item.IsEnabled = entry.IsEnabled;
-            if (entry.Icon is { } icon) item.Icon = Icons.Make(icon);
-            if (!string.IsNullOrEmpty(entry.Shortcut)) item.KeyboardAcceleratorTextOverride = entry.Shortcut;
-            item.Click += (_, _) => chosen(entry);
-            yield return item;
-        }
-    }
-
     /// <summary>
     /// The page commands, for the shell's main menu ("menu" component): find, zoom, print, PDF,
     /// screenshots, Picture in Picture and developer tools. Rebuild each time the menu opens:
@@ -91,41 +61,32 @@ public static class EngineMenus
     }
 
     /// <summary>
-    /// The page shortcuts, as keyboard accelerators on an element that is always in the window
-    /// (they apply wherever focus is in Mosaic's own UI and in Chromium pages; inside a Gecko
-    /// page the agent forwards Ctrl+F / F3 and Gecko handles the rest itself).
+    /// The page commands in productivity's shortcut catalogue (Settings › Shortcuts can change
+    /// them; its ShortcutManager makes them the window's accelerators and forwards them from
+    /// Gecko pages). Ids follow the macOS menu items.
     /// </summary>
-    internal static void AddShortcuts(UIElement owner, BrowserModel model)
+    internal static void RegisterShortcuts()
     {
-        var pages = model.Pages;
-        void Add(VirtualKey key, VirtualKeyModifiers modifiers, Action action)
-        {
-            var accelerator = new KeyboardAccelerator { Key = key, Modifiers = modifiers };
-            accelerator.Invoked += (_, args) =>
-            {
-                args.Handled = true;
-                action();
-            };
-            owner.KeyboardAccelerators.Add(accelerator);
-        }
-        const VirtualKey plus = (VirtualKey)0xBB;  // VK_OEM_PLUS, the "=" / "+" key
-        const VirtualKey minus = (VirtualKey)0xBD; // VK_OEM_MINUS
+        static bool OnPage(BrowserModel model) => model.Pages.IsWebPage(model.SelectedTab);
+        void Add(string id, string title, string group, Action<PageFeatures> perform, Func<BrowserModel, bool>? can, params KeyCombo[] keys) =>
+            ShortcutCommands.Register(new ShortcutCommand(id, title, group, keys), model => perform(model.Pages), can ?? OnPage);
 
-        Add(VirtualKey.F, VirtualKeyModifiers.Control, pages.ShowFindBar);
-        Add(VirtualKey.F3, VirtualKeyModifiers.None, () => pages.FindNext());
-        Add(VirtualKey.F3, VirtualKeyModifiers.Shift, () => pages.FindNext(backwards: true));
-        Add(VirtualKey.G, VirtualKeyModifiers.Control, () => pages.FindNext());
-        Add(VirtualKey.G, VirtualKeyModifiers.Control | VirtualKeyModifiers.Shift, () => pages.FindNext(backwards: true));
-        Add(plus, VirtualKeyModifiers.Control, pages.ZoomIn);
-        Add(plus, VirtualKeyModifiers.Control | VirtualKeyModifiers.Shift, pages.ZoomIn);
-        Add(VirtualKey.Add, VirtualKeyModifiers.Control, pages.ZoomIn);
-        Add(minus, VirtualKeyModifiers.Control, pages.ZoomOut);
-        Add(VirtualKey.Subtract, VirtualKeyModifiers.Control, pages.ZoomOut);
-        Add(VirtualKey.Number0, VirtualKeyModifiers.Control, pages.ResetZoom);
-        Add(VirtualKey.NumberPad0, VirtualKeyModifiers.Control, pages.ResetZoom);
-        Add(VirtualKey.P, VirtualKeyModifiers.Control, () => pages.Print());
-        Add(VirtualKey.F12, VirtualKeyModifiers.None, () => pages.ToggleDevTools());
-        Add(VirtualKey.I, VirtualKeyModifiers.Control | VirtualKeyModifiers.Shift, () => pages.ToggleDevTools());
-        Add(VirtualKey.S, VirtualKeyModifiers.Control | VirtualKeyModifiers.Shift, () => _ = pages.TakeScreenshotAsync(fullPage: false));
+        Add("Edit/Find…", "Find…", "Edit", pages => pages.ShowFindBar(), null, KeyCombo.Ctrl('F'));
+        Add("Edit/Find Next", "Find Next", "Edit", pages => pages.FindNext(), null, KeyCombo.Plain(KeyCombo.FunctionKey(3)), KeyCombo.Ctrl('G'));
+        Add("Edit/Find Previous", "Find Previous", "Edit", pages => pages.FindNext(backwards: true), null,
+            new KeyCombo(KeyCombo.FunctionKey(3), ShortcutModifiers.Shift), KeyCombo.CtrlShift('G'));
+        Add("View/Zoom In", "Zoom In", "View", pages => pages.ZoomIn(), model => model.Pages.CanZoomIn,
+            KeyCombo.Ctrl(KeyCombo.OemPlus), KeyCombo.Ctrl(KeyCombo.Add));
+        Add("View/Zoom Out", "Zoom Out", "View", pages => pages.ZoomOut(), model => model.Pages.CanZoomOut,
+            KeyCombo.Ctrl(KeyCombo.OemMinus), KeyCombo.Ctrl(KeyCombo.Subtract));
+        Add("View/Actual Size", "Actual Size", "View", pages => pages.ResetZoom(), model => model.Pages.CanResetZoom,
+            KeyCombo.Ctrl('0'), KeyCombo.Ctrl(KeyCombo.NumPad0));
+        Add("File/Print…", "Print…", "File", pages => pages.Print(), null, KeyCombo.Ctrl('P'));
+        Add("File/Export as PDF…", "Export as PDF…", "File", pages => _ = pages.ExportPdfAsync(), null);
+        Add("File/Take Screenshot", "Take Screenshot (Visible Area)", "File", pages => _ = pages.TakeScreenshotAsync(fullPage: false), null);
+        Add("File/Take Full-Page Screenshot", "Take Screenshot (Full Page)", "File", pages => _ = pages.TakeScreenshotAsync(fullPage: true), null);
+        Add("View/Picture in Picture", "Picture in Picture", "View", pages => _ = pages.TogglePictureInPictureAsync(), null);
+        Add("View/Developer Tools", "Developer Tools", "View", pages => pages.ToggleDevTools(), null,
+            KeyCombo.Plain(KeyCombo.FunctionKey(12)), KeyCombo.CtrlShift('I'));
     }
 }

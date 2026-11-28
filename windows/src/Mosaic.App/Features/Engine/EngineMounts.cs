@@ -16,6 +16,7 @@ internal static class EngineMounts
         // Only delegates are stored here; nothing runs before the first window.
         EngineAutomation.Register();
         AddIcons();
+        EngineMenus.RegisterShortcuts();
         FeatureMounts.Overlays.Add(("engine.page", model => new PageOverlayView(model)));
         FeatureMounts.Startup.Add(("engine", (model, window) =>
         {

@@ -6,7 +6,9 @@ using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.Web.WebView2.Core;
 using Mosaic.Core.Browser;
 using Mosaic.Core.Engine;
+using Mosaic.App.Features.System;
 using Mosaic.Core.Permissions;
+using Mosaic.Core.WindowsIntegration;
 using Windows.Foundation;
 
 namespace Mosaic.App.Features.Engine;
@@ -28,7 +30,6 @@ internal sealed class ChromiumPage : IChromiumPage
     private CoreWebView2? core;
     private bool closed;
     private double zoom = 1;
-    private bool muted;
     private string? zoomScriptId;
     private int zoomVersion;
 
@@ -75,9 +76,7 @@ internal sealed class ChromiumPage : IChromiumPage
         created.ScriptDialogOpening += ScriptDialogOpening;
         created.NewWindowRequested += NewWindowRequested;
         created.ContainsFullScreenElementChanged += (_, _) => Try(() => pages.ChromiumFullScreenChanged(tab, created.ContainsFullScreenElement));
-        created.IsDocumentPlayingAudioChanged += (_, _) => Try(() => pages.ChromiumAudioChanged(tab, created.IsDocumentPlayingAudio));
         created.ContextMenuRequested += ContextMenuRequested;
-        if (muted) Try(() => created.IsMuted = true);
         if (!PageZoom.IsDefault(zoom)) _ = ApplyZoomAsync();
     }
 
@@ -137,12 +136,6 @@ internal sealed class ChromiumPage : IChromiumPage
         {
             // Closed meanwhile.
         }
-    }
-
-    public void SetMuted(bool value)
-    {
-        muted = value;
-        if (core is { } browser) Try(() => browser.IsMuted = value);
     }
 
     public void Print()
@@ -277,9 +270,19 @@ internal sealed class ChromiumPage : IChromiumPage
 
     // ---- WebView2 events ----
 
-    private sealed class PermissionAnswer(CoreWebView2PermissionRequestedEventArgs request, Deferral deferral) : IPermissionResponder
+    /// <summary>
+    /// Answers one WebView2 permission request. An answer given while the event is still being
+    /// handled (a remembered decision) is set directly; only a request that waits for the person
+    /// takes a deferral. (Completing a deferral inside the handler left the page stuck on CI.)
+    /// </summary>
+    private sealed class PermissionAnswer(CoreWebView2PermissionRequestedEventArgs request) : IPermissionResponder
     {
         private bool done;
+        private Deferral? deferral;
+
+        public bool Answered => done;
+
+        public void Defer() => deferral = request.GetDeferral();
 
         public void Respond(PermissionResponse response)
         {
@@ -289,7 +292,7 @@ internal sealed class ChromiumPage : IChromiumPage
             {
                 // "Decide later" denies this once: Default would bring up WebView2's own prompt.
                 request.State = response == PermissionResponse.Allow ? CoreWebView2PermissionState.Allow : CoreWebView2PermissionState.Deny;
-                deferral.Complete();
+                deferral?.Complete();
             });
         }
     }
@@ -298,9 +301,11 @@ internal sealed class ChromiumPage : IChromiumPage
     {
         if (Describe(request.PermissionKind) is not var (kind, other)) return; // left to WebView2
         Try(() => request.SavesInProfile = false); // Mosaic remembers, per site, for both engines
-        var deferral = request.GetDeferral();
+        Try(() => request.Handled = true);
         var origin = SitePermissionStore.Site(request.Uri) ?? request.Uri;
-        pages.ChromiumPermissionRequested(tab, new PermissionRequestInfo(origin, [kind], other is null ? [] : [other]), new PermissionAnswer(request, deferral));
+        var answer = new PermissionAnswer(request);
+        pages.ChromiumPermissionRequested(tab, new PermissionRequestInfo(origin, [kind], other is null ? [] : [other]), answer);
+        if (!answer.Answered) answer.Defer();
     }
 
     /// <summary>WebView2's permission kinds in Mosaic's terms; null for ones WebView2 decides alone.</summary>
@@ -390,22 +395,38 @@ internal sealed class ChromiumPage : IChromiumPage
             if (chosen is { Command: not PageMenuCommand.Native and not PageMenuCommand.Separator } mosaic) pages.RunMenuCommand(tab, mosaic.Command, target);
         }
 
-        var flyout = new MenuFlyout { Placement = FlyoutPlacementMode.BottomEdgeAlignedLeft };
-        foreach (var item in EngineMenus.Build(entries, chosen =>
+        // The system area's native menus: a windowed popup, above Gecko too. The page stays
+        // uncovered behind its own menu.
+        MenuFlyout? flyout = null;
+        void Choose(PageMenuEntry chosen)
         {
             Finish(chosen);
-            flyout.Hide();
-        }))
-        {
-            flyout.Items.Add(item);
+            flyout?.Hide();
         }
+        flyout = ContextMenus.Show(View, new Point(request.Location.X, request.Location.Y), [.. Specs(entries, Choose)], coverPage: false);
         flyout.Closed += (_, _) => Finish(null);
-        pages.RecordContextMenu(entries, chosen =>
+        pages.RecordContextMenu(entries, Choose);
+    }
+
+    private static IEnumerable<MenuItemSpec> Specs(IReadOnlyList<PageMenuEntry> entries, Action<PageMenuEntry> chosen)
+    {
+        foreach (var entry in entries)
         {
-            Finish(chosen);
-            flyout.Hide();
-        });
-        flyout.ShowAt(View, new FlyoutShowOptions { Position = new Point(request.Location.X, request.Location.Y) });
+            if (entry.IsSeparator)
+            {
+                yield return MenuItemSpec.Separator;
+                continue;
+            }
+            // "&" would be read as an access key.
+            yield return new MenuItemSpec(entry.Label.Replace("&", "&&", StringComparison.Ordinal), () => chosen(entry))
+            {
+                Icon = entry.Icon,
+                Shortcut = entry.Shortcut,
+                Enabled = entry.IsEnabled,
+                Checked = entry.IsCheckable ? entry.IsChecked : null,
+                Children = entry.Children is { Count: > 0 } children ? [.. Specs(children, chosen)] : [],
+            };
+        }
     }
 
     private static NativeMenuItem Native(CoreWebView2ContextMenuItem item) => new(

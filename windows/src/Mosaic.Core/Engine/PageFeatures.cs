@@ -83,10 +83,6 @@ public sealed partial class PageFeatures : ObservableObject
     private sealed class TabState
     {
         public double Zoom = 1;
-        public bool Muted;
-        /// <summary>The mute was set through <see cref="ApplyMute"/>, so Mosaic keeps Gecko to it.</summary>
-        public bool MuteManaged;
-        public bool PlayingAudio;
         public string? LastSite;
         public DateTimeOffset ZoomAppliedAt = DateTimeOffset.MinValue;
         public PropertyChangedEventHandler? Observer;
@@ -132,9 +128,6 @@ public sealed partial class PageFeatures : ObservableObject
 
     /// <summary>The find field should take keyboard focus and select its text.</summary>
     public event Action? FindFocusRequested;
-
-    /// <summary>A tab's audio started or stopped (Chromium; the tabs area shows it).</summary>
-    public event Action<BrowserTab>? AudioChanged;
 
     /// <summary>The page in front entered or left full screen (<see cref="IsPageFullScreen"/>).</summary>
     public event Action<bool>? PageFullScreenChanged;
@@ -211,7 +204,6 @@ public sealed partial class PageFeatures : ObservableObject
                 UrlChanged(tab);
                 break;
             case nameof(BrowserTab.Engine):
-                StateOf(tab).PlayingAudio = false;
                 DropPageState(tab.Id, DropReason.EngineSwitched);
                 if (findTabId == tab.Id) HideFindBar();
                 if (fullScreenTabId == tab.Id) EndFullScreen();
@@ -227,13 +219,8 @@ public sealed partial class PageFeatures : ObservableObject
         }
     }
 
-    /// <summary>The tab's page now lives in an engine: bring mute and zoom in line.</summary>
-    private void EngineAttached(BrowserTab tab)
-    {
-        var state = StateOf(tab);
-        if (state.MuteManaged && state.Muted) ApplyMuteToEngine(tab, true);
-        ApplyZoom(ZoomStore.Factor(tab.Url), tab);
-    }
+    /// <summary>The tab's page now lives in an engine: bring its zoom in line (the tabs area does mute).</summary>
+    private void EngineAttached(BrowserTab tab) => ApplyZoom(ZoomStore.Factor(tab.Url), tab);
 
     private void UrlChanged(BrowserTab tab)
     {
@@ -493,39 +480,10 @@ public sealed partial class PageFeatures : ObservableObject
         Notify(nameof(CanResetZoom));
     }
 
-    // ---- Mute and audio ----
+    // ---- Mute (the tabs area owns it: BrowserTab.IsMuted, BrowserModel.SetMuted) ----
 
-    /// <summary>
-    /// Mutes or unmutes a tab's page in whichever engine it uses, and keeps it so when the page
-    /// moves to the other engine. The tabs area owns the mute state and calls this.
-    /// </summary>
-    public void ApplyMute(BrowserTab tab, bool muted)
-    {
-        var state = StateOf(tab);
-        state.Muted = muted;
-        state.MuteManaged = true;
-        ApplyMuteToEngine(tab, muted);
-    }
-
-    /// <summary>What Mosaic last told the engines about the tab's sound.</summary>
-    public bool IsMuted(BrowserTab tab) => states.TryGetValue(tab.Id, out var state) && state.Muted;
-
-    private void ApplyMuteToEngine(BrowserTab tab, bool muted)
-    {
-        if (tab.Engine == EngineKind.Chromium) ChromiumPage(tab)?.SetMuted(muted);
-        else if (tab.GeckoId is { } id) model.Gecko.Send("setMuted", id, muted);
-    }
-
-    /// <summary>Whether the tab's page is playing sound (as Chromium reports it).</summary>
-    public bool IsPlayingAudio(BrowserTab tab) => states.TryGetValue(tab.Id, out var state) && state.PlayingAudio;
-
-    /// <summary>Chromium: the page started or stopped playing sound.</summary>
-    public void ChromiumAudioChanged(BrowserTab tab, bool playing)
-    {
-        if (!states.TryGetValue(tab.Id, out var state) || state.PlayingAudio == playing) return;
-        state.PlayingAudio = playing;
-        AudioChanged?.Invoke(tab);
-    }
+    /// <summary>Mutes or unmutes a tab's page, through the tabs area (automation's <c>page.mute</c>).</summary>
+    public void ApplyMute(BrowserTab tab, bool muted) => model.SetMuted(muted, tab);
 
     // ---- Printing, PDF, developer tools, Picture in Picture ----
 

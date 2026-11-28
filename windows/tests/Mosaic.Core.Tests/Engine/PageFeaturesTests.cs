@@ -11,7 +11,6 @@ internal sealed class FakeChromiumPage : IChromiumPage
 {
     public List<string> Actions { get; } = [];
     public double Zoom { get; private set; } = 1;
-    public bool Muted { get; private set; }
     public FindStatus? NextFindResult { get; set; } = new FindStatus(1, 3);
     public string PictureInPicture { get; set; } = "entered";
     public PageCapture? Capture { get; set; } = new([0x89, 0x50, 0x4E, 0x47], 800, 600, false);
@@ -24,7 +23,6 @@ internal sealed class FakeChromiumPage : IChromiumPage
 
     public void StopFind() => Actions.Add("stopFind");
     public void SetZoom(double factor) => Zoom = factor;
-    public void SetMuted(bool muted) => Muted = muted;
     public void Print() => Actions.Add("print");
 
     public Task<bool> PrintToPdfAsync(string path)
@@ -218,43 +216,16 @@ public sealed class PageFeaturesTests : IDisposable
         fixture.Gecko.Stop();
     });
 
-    // ---- Mute ----
+    // ---- Mute (the tabs area's) ----
 
     [Fact]
-    public void MuteFollowsThePageToTheOtherEngine()
-    {
-        var (tab, _) = fixture.OpenChromiumTab("https://example.com/");
-        Model.ApplyMute(tab, true);
-        Assert.True(PageOf(tab).Muted);
-        Model.SetEngine(EngineKind.Gecko);
-        Assert.Contains(fixture.Gecko.CallsTo("setMuted"), call => (int)call[0]! == tab.GeckoId && (bool)call[1]!);
-
-        // Gecko reports it unmuted (its own tab menu): Mosaic puts it back.
-        fixture.Gecko.Calls.Clear();
-        Pages.ApplyGeckoActivity(JsonNode.Parse($$"""[{"id": {{tab.GeckoId}}, "zoom": 1, "muted": false}]""")!.AsArray());
-        Assert.Single(fixture.Gecko.CallsTo("setMuted"));
-    }
-
-    [Fact]
-    public void AMuteMosaicDidNotSetIsLeftAlone()
+    public void PageMuteGoesThroughTheTabsArea()
     {
         var tab = fixture.OpenGeckoTab("https://example.com/");
-        _ = Pages;
-        fixture.Gecko.Calls.Clear();
-        Pages.ApplyGeckoActivity(JsonNode.Parse($$"""[{"id": {{tab.GeckoId}}, "zoom": 1, "muted": true}]""")!.AsArray());
-        Assert.Empty(fixture.Gecko.CallsTo("setMuted"));
-    }
-
-    [Fact]
-    public void ChromiumAudioIsReported()
-    {
-        var (tab, _) = fixture.OpenChromiumTab("https://example.com/");
-        var changes = 0;
-        Pages.AudioChanged += _ => changes++;
-        Pages.ChromiumAudioChanged(tab, true);
-        Pages.ChromiumAudioChanged(tab, true);
-        Assert.True(Pages.IsPlayingAudio(tab));
-        Assert.Equal(1, changes);
+        Pages.ApplyMute(tab, true);
+        Assert.True(tab.IsMuted);
+        Assert.Contains(fixture.Gecko.CallsTo("setMuted"), call => (int)call[0]! == tab.GeckoId && (bool)call[1]!);
+        Assert.True(Pages.AutomationState()["tabs"]![Model.Tabs.IndexOf(tab)]!["muted"]!.GetValue<bool>());
     }
 
     // ---- Permissions ----

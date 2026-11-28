@@ -301,7 +301,7 @@ public sealed partial class PageFeatures
         var tabs = new JsonArray();
         foreach (var tab in model.Tabs)
         {
-            tabs.Add(new JsonObject { ["zoom"] = ZoomOf(tab), ["muted"] = IsMuted(tab), ["playingAudio"] = IsPlayingAudio(tab) });
+            tabs.Add(new JsonObject { ["zoom"] = ZoomOf(tab), ["muted"] = tab.IsMuted, ["playingAudio"] = tab.IsPlayingAudio });
         }
         var windows = new JsonObject();
         foreach (var capability in Enum.GetValues<WindowsCapability>())
