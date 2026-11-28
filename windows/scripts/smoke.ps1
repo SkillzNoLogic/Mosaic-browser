@@ -377,6 +377,25 @@ function Save-Screenshot {
     }
 }
 
+function Measure-GeckoIdleCpu {
+    # CPU used by Gecko's processes (the browser and its children) over a few idle seconds, as a
+    # percentage of one core. Evidence for how the hosting mode affects an idle page.
+    param([int]$GeckoProcessId, [string]$DataDirectory, [int]$Seconds = 10)
+    $ids = @(Get-ProcessSnapshot -Roots @($GeckoProcessId) -DataDirectory $DataDirectory | Where-Object { $_.Name -eq 'firefox.exe' } | ForEach-Object { $_.Id })
+    function Get-CpuSeconds([int[]]$Ids) {
+        $total = 0.0
+        foreach ($id in $Ids) {
+            $process = Get-Process -Id $id -ErrorAction SilentlyContinue
+            if ($process) { $total += $process.TotalProcessorTime.TotalSeconds }
+        }
+        $total
+    }
+    $before = Get-CpuSeconds $ids
+    Start-Sleep -Seconds $Seconds
+    $after = Get-CpuSeconds $ids
+    [Math]::Round(100 * ($after - $before) / $Seconds, 1)
+}
+
 function Invoke-SoftCheck {
     # Runs a check whose failure is reported at the end without stopping the run. An
     # informational check only warns: for behaviour that is still being brought up.
@@ -690,6 +709,13 @@ try {
     }
     Save-Screenshot '1-gecko'
     Save-WindowTree '1-gecko'
+    try {
+        Start-Sleep -Seconds 4   # past the engine's activity window
+        $cpu = Measure-GeckoIdleCpu -GeckoProcessId ([int](Get-MosaicProperty $state 'geckoProcessId')) -DataDirectory $dataDirectory
+        Write-Host "    idle Gecko CPU ($GeckoHostMode, $Container container): $cpu% of one core"
+        Write-TextFile (Join-Path $OutputDirectory 'gecko-idle-cpu.txt') "$GeckoHostMode $Container $cpu`r`n"
+    }
+    catch { Write-Host "    (idle CPU not measured: $($_.Exception.Message))" }
 
     Write-Host '==> 1b. A page cover hides the Gecko page'
     Invoke-SoftCheck 'Page cover' {
