@@ -1,0 +1,249 @@
+{
+  "about": "Performance budgets checked by windows/scripts/perf/check-budgets.ps1 after every windows-perf.yml run. Each key is a metric of results.json ('metric#stat' adds a second budget on the same metric); 'statistic' is median (default), p90, min, max or mean; the check fails when the statistic is above 'max'. 'baseline' is the higher value of the two runs named in 'measuredIn' (times: that statistic; memory and CPU: the highest sample, or an earlier run's median where higher). A metric a run does not produce is reported as not measured and fails only with \"required\": true. Rules: times baseline +30% (at least +150 ms) rounded up to 50 ms; memory +20% rounded up to 10 MB; idle CPU see 'cpuNote'. How to change a budget: windows/docs/performance.md, section Budgets.",
+  "measuredIn": "Two runs of the same build (win2/perf = win-next 143bb5a with the composed shell + perf, ReadyToRun on): 46157180240 and 46178198299, 2026-11-29. x64 runner: Intel Xeon Platinum 8573C both times; ARM64: Cobalt 100 both times.",
+  "cpuNote": "Gecko idle CPU is a known regression (the Gecko engine polls the agent every 200 ms; see performance.md). Its budget is the run's highest sample + 30% so it cannot get much worse; lower it to 5 once the polling is fixed. Chromium idle CPU: an absolute 3% of one core.",
+  "architectures": {
+    "x64": {
+      "startup.warm.windowShownMs": {
+        "statistic": "median",
+        "max": 800,
+        "baseline": 600.9,
+        "required": true
+      },
+      "startup.warm.windowShownMs#p90": {
+        "statistic": "p90",
+        "max": 900,
+        "baseline": 665.6
+      },
+      "startup.warm.mark.firstFrame": {
+        "statistic": "median",
+        "max": 1300,
+        "baseline": 987.5,
+        "required": true
+      },
+      "startup.warm.mark.firstFrame#p90": {
+        "statistic": "p90",
+        "max": 1800,
+        "baseline": 1351.6
+      },
+      "startup.warm.firstPageMs": {
+        "statistic": "median",
+        "max": 7500,
+        "baseline": 5755.3
+      },
+      "startup.warmChromium.mark.firstFrame": {
+        "statistic": "median",
+        "max": 1200,
+        "baseline": 892
+      },
+      "startup.warmChromium.firstPageMs": {
+        "statistic": "median",
+        "max": 1900,
+        "baseline": 1443
+      },
+      "startup.cold.windowShownMs": {
+        "statistic": "median",
+        "max": 2050,
+        "baseline": 1567
+      },
+      "startup.cold.mark.firstFrame": {
+        "statistic": "median",
+        "max": 3000,
+        "baseline": 2307.2
+      },
+      "startup.firstRun.windowShownMs": {
+        "statistic": "median",
+        "max": 900,
+        "baseline": 679.9
+      },
+      "startup.firstRun.firstPageMs": {
+        "statistic": "median",
+        "max": 8200,
+        "baseline": 6292.8
+      },
+      "startup.warm.mark.main": {
+        "statistic": "median",
+        "max": 250,
+        "baseline": 75.8
+      },
+      "startup.warm.exitMs": {
+        "statistic": "median",
+        "max": 2100,
+        "baseline": 1611
+      },
+      "memory.gecko.oneTab.total.privateWorkingSetMB": {
+        "statistic": "median",
+        "max": 870,
+        "baseline": 721.4,
+        "required": true
+      },
+      "memory.gecko.oneTab.mosaic.privateWorkingSetMB": {
+        "statistic": "median",
+        "max": 440,
+        "baseline": 364.9
+      },
+      "memory.chromium.oneTab.total.privateWorkingSetMB": {
+        "statistic": "median",
+        "max": 460,
+        "baseline": 381.1,
+        "required": true
+      },
+      "memory.chromium.oneTab.mosaic.privateWorkingSetMB": {
+        "statistic": "median",
+        "max": 380,
+        "baseline": 312.4
+      },
+      "memory.gecko.tabs10.total.privateWorkingSetMB": {
+        "statistic": "median",
+        "max": 1020,
+        "baseline": 846
+      },
+      "memory.chromium.tabs10.total.privateWorkingSetMB": {
+        "statistic": "median",
+        "max": 730,
+        "baseline": 604.1
+      },
+      "memory.gecko.oneTab.total.commitMB": {
+        "statistic": "median",
+        "max": 1090,
+        "baseline": 903.2
+      },
+      "memory.chromium.oneTab.total.commitMB": {
+        "statistic": "median",
+        "max": 530,
+        "baseline": 439.9
+      },
+      "cpu.gecko.idle.percentOfOneCore": {
+        "statistic": "median",
+        "max": 50,
+        "baseline": 37.7
+      },
+      "cpu.chromium.idle.percentOfOneCore": {
+        "statistic": "median",
+        "max": 3,
+        "baseline": 1.5
+      }
+    },
+    "arm64": {
+      "startup.warm.windowShownMs": {
+        "statistic": "median",
+        "max": 850,
+        "baseline": 627.3,
+        "required": true
+      },
+      "startup.warm.windowShownMs#p90": {
+        "statistic": "p90",
+        "max": 1250,
+        "baseline": 927.9
+      },
+      "startup.warm.mark.firstFrame": {
+        "statistic": "median",
+        "max": 1850,
+        "baseline": 1406.1,
+        "required": true
+      },
+      "startup.warm.mark.firstFrame#p90": {
+        "statistic": "p90",
+        "max": 2950,
+        "baseline": 2261
+      },
+      "startup.warm.firstPageMs": {
+        "statistic": "median",
+        "max": 6200,
+        "baseline": 4744.7
+      },
+      "startup.warmChromium.mark.firstFrame": {
+        "statistic": "median",
+        "max": 1350,
+        "baseline": 1028.6
+      },
+      "startup.warmChromium.firstPageMs": {
+        "statistic": "median",
+        "max": 3500,
+        "baseline": 2665.1
+      },
+      "startup.cold.windowShownMs": {
+        "statistic": "median",
+        "max": 4700,
+        "baseline": 3608.8
+      },
+      "startup.cold.mark.firstFrame": {
+        "statistic": "median",
+        "max": 7450,
+        "baseline": 5705.4
+      },
+      "startup.firstRun.windowShownMs": {
+        "statistic": "median",
+        "max": 850,
+        "baseline": 647.6
+      },
+      "startup.firstRun.firstPageMs": {
+        "statistic": "median",
+        "max": 8000,
+        "baseline": 6135.4
+      },
+      "startup.warm.mark.main": {
+        "statistic": "median",
+        "max": 250,
+        "baseline": 77.2
+      },
+      "startup.warm.exitMs": {
+        "statistic": "median",
+        "max": 700,
+        "baseline": 525
+      },
+      "memory.gecko.oneTab.total.privateWorkingSetMB": {
+        "statistic": "median",
+        "max": 910,
+        "baseline": 751.8,
+        "required": true
+      },
+      "memory.gecko.oneTab.mosaic.privateWorkingSetMB": {
+        "statistic": "median",
+        "max": 380,
+        "baseline": 310.8
+      },
+      "memory.chromium.oneTab.total.privateWorkingSetMB": {
+        "statistic": "median",
+        "max": 430,
+        "baseline": 356.8,
+        "required": true
+      },
+      "memory.chromium.oneTab.mosaic.privateWorkingSetMB": {
+        "statistic": "median",
+        "max": 350,
+        "baseline": 289
+      },
+      "memory.gecko.tabs10.total.privateWorkingSetMB": {
+        "statistic": "median",
+        "max": 1030,
+        "baseline": 855
+      },
+      "memory.chromium.tabs10.total.privateWorkingSetMB": {
+        "statistic": "median",
+        "max": 700,
+        "baseline": 577.9
+      },
+      "memory.gecko.oneTab.total.commitMB": {
+        "statistic": "median",
+        "max": 1160,
+        "baseline": 961.8
+      },
+      "memory.chromium.oneTab.total.commitMB": {
+        "statistic": "median",
+        "max": 510,
+        "baseline": 422.9
+      },
+      "cpu.gecko.idle.percentOfOneCore": {
+        "statistic": "median",
+        "max": 87,
+        "baseline": 66.2
+      },
+      "cpu.chromium.idle.percentOfOneCore": {
+        "statistic": "median",
+        "max": 3,
+        "baseline": 1
+      }
+    }
+  }
+}
