@@ -123,7 +123,7 @@ public sealed class MainWindow : Window
         Closed += (_, _) => ShutDownBrowser();
     }
 
-    /// <summary>Which UI the window shows: "feature" (the shell area's), "basic", or "basic (shell failed)".</summary>
+    /// <summary>Which UI the window shows: "feature" (the shell area's), "basic" (none registered), or "fallback" (the registered shell threw; see <see cref="ShellError"/>).</summary>
     public string ShellKind { get; private set; } = "basic";
 
     /// <summary>Why the registered shell could not be created; null if it was (or none is registered).</summary>
@@ -218,7 +218,7 @@ public sealed class MainWindow : Window
                 // The built-in UI keeps Mosaic usable if the shell cannot be built.
                 Trace.TraceError($"[MainWindow] The shell could not be created: {error}");
                 ShellError = $"{error.GetType().Name}: {error.Message} (at {error.StackTrace?.Split('\n').FirstOrDefault(line => line.Contains("Mosaic.App", StringComparison.Ordinal))?.Trim()})";
-                ShellKind = "basic (shell failed)";
+                ShellKind = "fallback";
             }
         }
         return new BasicShell(model, this);

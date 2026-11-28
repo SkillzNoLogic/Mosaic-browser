@@ -652,7 +652,7 @@ try {
         $window = Get-WindowState (Get-MosaicState)
         $shell = [string](Get-MosaicProperty $window 'shell')
         Write-Host "    window shows the $shell UI"
-        if ($shell -like '*failed*') { throw "the shell area's shell could not be created: $(Get-MosaicProperty $window 'shellError')" }
+        if ($shell -eq 'fallback') { throw "the shell area's shell could not be created: $(Get-MosaicProperty $window 'shellError')" }
     }
 
     Write-Host '==> 1. Mozilla engine: open a page'
