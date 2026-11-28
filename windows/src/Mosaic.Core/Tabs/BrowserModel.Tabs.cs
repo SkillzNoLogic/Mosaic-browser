@@ -77,7 +77,21 @@ public sealed partial class BrowserModel
     /// <see cref="IChromiumAudio"/> itself (the app adapts its WebView2 browser here). Called once
     /// per browser, when it is attached to a tab.
     /// </summary>
-    public Func<IChromiumBrowser, IChromiumAudio?>? ChromiumAudioProvider { get; set; }
+    public Func<IChromiumBrowser, IChromiumAudio?>? ChromiumAudioProvider
+    {
+        get => chromiumAudioProvider;
+        set
+        {
+            chromiumAudioProvider = value;
+            // Browsers created before the provider was set get their audio controls now.
+            foreach (var tab in watchedTabs.Keys.ToList())
+            {
+                if (tab.Chromium is not null) AttachAudio(tab);
+            }
+        }
+    }
+
+    private Func<IChromiumBrowser, IChromiumAudio?>? chromiumAudioProvider;
 
     /// <summary>The audio controls of the tab's current Chromium browser, if it has any.</summary>
     internal IChromiumAudio? ChromiumAudioOf(BrowserTab tab) =>

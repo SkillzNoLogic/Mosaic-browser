@@ -297,7 +297,7 @@ jobs:
         env:
           MOSAIC_APP_EXE: ${{ github.workspace }}\windows\publish\${{ matrix.rid }}\Mosaic.exe
           DOTNET_CLI_TELEMETRY_OPTOUT: '1'
-        run: dotnet test windows/tests/Mosaic.Core.Tests --configuration Release --filter "FullyQualifiedName~EndToEnd" --logger "console;verbosity=normal"
+        run: dotnet test windows/tests/Mosaic.Core.Tests --configuration Release --filter "FullyQualifiedName~EndToEnd" --logger "console;verbosity=normal" -- xUnit.ParallelizeTestCollections=false
 
       - name: Upload screenshots and logs
         if: always()
