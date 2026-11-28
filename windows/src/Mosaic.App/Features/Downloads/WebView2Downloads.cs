@@ -112,6 +112,13 @@ internal sealed class WebView2Downloads(
         // Mosaic shows downloads in its own list, never Edge's download flyout.
         args.Handled = true;
         var deferral = args.GetDeferral();
+        // The helper's URL turned out to be a file: settled now, before anything can race it.
+        string? requested = null;
+        if (fromHelper && helperJob is { } job)
+        {
+            requested = job.Url;
+            job.Outcome.TrySetResult(true);
+        }
         try
         {
             // Lets the other handlers of this event run first (they run during the raise).
@@ -126,12 +133,6 @@ internal sealed class WebView2Downloads(
             var download = new WebView2Download(operation, sender);
             var suggested = DownloadFileName.FromContentDisposition(operation.ContentDisposition)
                 ?? (string.IsNullOrEmpty(args.ResultFilePath) ? null : Path.GetFileName(args.ResultFilePath));
-            string? requested = null;
-            if (fromHelper && helperJob is { } job)
-            {
-                requested = job.Url;
-                job.Outcome.TrySetResult(true);
-            }
             var path = await manager.ChromiumStartingAsync(
                 download, suggested, fromHelper ? null : sender.Source, requested, tabId);
             if (path is null)
@@ -246,11 +247,13 @@ internal sealed class WebView2Downloads(
             controller.IsVisible = false;
             controller.CoreWebView2.Settings.AreDefaultScriptDialogsEnabled = false;
             controller.CoreWebView2.NewWindowRequested += (_, args) => args.Handled = true;
-            controller.CoreWebView2.NavigationCompleted += (_, args) =>
+            controller.CoreWebView2.NavigationCompleted += (sender, args) =>
             {
-                // A page that loaded (rather than a file) is not a download. A navigation that turns
-                // into a download completes unsuccessfully, after DownloadStarting has answered.
-                Safely(() => { if (args.IsSuccess) helperJob?.Outcome.TrySetResult(false); });
+                // A page that loaded (rather than a file) is not a download. WebView2 can report a navigation that became a download as successful, and
+                // DownloadStarting may come just after; only a page that stays a page counts.
+                if (!args.IsSuccess || helperJob is not { } job) return;
+                Task.Delay(TimeSpan.FromSeconds(2)).ContinueWith(
+                    _ => job.Outcome.TrySetResult(false), TaskScheduler.FromCurrentSynchronizationContext());
             };
             Attach(controller.CoreWebView2, isHelper: true);
             helper = controller;
