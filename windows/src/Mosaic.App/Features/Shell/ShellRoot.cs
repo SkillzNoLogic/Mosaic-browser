@@ -923,7 +923,7 @@ public sealed class ShellRoot : Grid
             {
                 var child = VisualTreeHelper.GetChild(element, i);
                 if (child is UIElement { Visibility: not Visibility.Visible }) continue;
-                if (child is Control { IsTabStop: true } control && control is not ScrollViewer and not ListView)
+                if (child is Control { IsTabStop: true } control && control is not ListView)
                 {
                     var name = AutomationProperties.GetName(control);
                     if (string.IsNullOrWhiteSpace(name))
