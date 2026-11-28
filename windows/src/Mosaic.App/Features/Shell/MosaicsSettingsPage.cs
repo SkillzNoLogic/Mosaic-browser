@@ -26,6 +26,9 @@ internal sealed class MosaicsSettingsPage : Grid
     private bool applying;
     private bool rebuildScheduled;
     private Grid? cards;
+    private int cardColumns;
+
+    private static int Columns(double width) => Math.Max(1, (int)(((width > 0 ? width : 600) + 14) / 274));
 
     private BrowserModel Model => shell.Model;
     private MosaicStore Store => shell.Model.Mosaics;
@@ -51,7 +54,7 @@ internal sealed class MosaicsSettingsPage : Grid
         }
         if (rebuildScheduled) return;
         rebuildScheduled = true;
-        DispatcherQueue.TryEnqueue(() =>
+        ShellUi.Later(DispatcherQueue, () =>
         {
             rebuildScheduled = false;
             Build();
@@ -83,9 +86,11 @@ internal sealed class MosaicsSettingsPage : Grid
 
         kit.Section("Presets");
         cards = new Grid { ColumnSpacing = 14, RowSpacing = 14 };
+        // Re-flow only when the number of columns changes: refilling on every width change can
+        // feed back through the scroll bar appearing and disappearing.
         cards.SizeChanged += (_, e) =>
         {
-            if (Math.Abs(e.NewSize.Width - e.PreviousSize.Width) > 1) FillCards();
+            if (Columns(e.NewSize.Width) != cardColumns) FillCards();
         };
         kit.Stack.Children.Add(cards);
         FillCards();
@@ -180,7 +185,7 @@ internal sealed class MosaicsSettingsPage : Grid
     {
         if (cards is null) return;
         var width = cards.ActualWidth > 0 ? cards.ActualWidth : 600;
-        var columns = Math.Max(1, (int)((width + 14) / 274));
+        var columns = cardColumns = Columns(width);
         cards.Children.Clear();
         cards.ColumnDefinitions.Clear();
         cards.RowDefinitions.Clear();
@@ -189,7 +194,8 @@ internal sealed class MosaicsSettingsPage : Grid
         for (var r = 0; r < (presets.Length + columns - 1) / columns; r++) cards.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         for (var i = 0; i < presets.Length; i++)
         {
-            var card = PresetCard(presets[i], Math.Min(320, (width - (columns - 1) * 14) / columns - 26));
+            // A fixed preview size per column count, so a few pixels of width never change the content.
+            var card = PresetCard(presets[i], columns switch { 1 => 300, 2 => 250, _ => 220 });
             SetRow(card, i / columns);
             SetColumn(card, i % columns);
             cards.Children.Add(card);

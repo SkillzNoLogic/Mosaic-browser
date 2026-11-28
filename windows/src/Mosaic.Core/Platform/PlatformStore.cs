@@ -28,6 +28,7 @@ public sealed class PlatformStore
     private JsonObject? values;
     private Task pendingSave = Task.CompletedTask;
     private int saveGeneration;
+    private int writtenGeneration;
 
     /// <param name="path">The file; null keeps everything in memory.</param>
     public PlatformStore(string? path) => this.path = path;
@@ -67,10 +68,28 @@ public sealed class PlatformStore
     public void SetDate(string key, DateTimeOffset? date) =>
         Set(key, date is { } value ? JsonValue.Create(value.ToString("o", CultureInfo.InvariantCulture)) : null);
 
-    /// <summary>Waits for writes already scheduled (tests, and the app as it quits).</summary>
+    /// <summary>Waits for writes already scheduled (tests).</summary>
     public Task FlushAsync()
     {
         lock (gate) return pendingSave;
+    }
+
+    /// <summary>
+    /// For the app as it quits, without blocking its UI thread: when a change has not reached the
+    /// disk yet, writes it on a foreground thread, which .NET lets finish before the process ends.
+    /// Returns that thread, or null when there was nothing left to write.
+    /// </summary>
+    public Thread? SaveBeforeExit()
+    {
+        int generation;
+        lock (gate)
+        {
+            if (path is null || saveGeneration == writtenGeneration) return null;
+            generation = saveGeneration;
+        }
+        var thread = new Thread(() => Write(generation)) { IsBackground = false, Name = "Mosaic platform settings" };
+        thread.Start();
+        return thread;
     }
 
     private JsonObject Values
@@ -113,13 +132,14 @@ public sealed class PlatformStore
         lock (gate)
         {
             // A later change has its own write queued behind this one.
-            if (generation != saveGeneration || values is null) return;
+            if (generation != saveGeneration || values is null || generation == writtenGeneration) return;
             text = values.ToJsonString(Indented);
+            writtenGeneration = generation;
         }
         try
         {
             if (System.IO.Path.GetDirectoryName(path) is { Length: > 0 } directory) Directory.CreateDirectory(directory);
-            var temporary = path + ".tmp";
+            var temporary = $"{path}.{Environment.CurrentManagedThreadId}.tmp";
             File.WriteAllText(temporary, text);
             File.Move(temporary, path!, overwrite: true);
         }

@@ -44,6 +44,10 @@ defaults:
 env:
   DOTNET_CLI_TELEMETRY_OPTOUT: '1'
   DOTNET_NOLOGO: '1'
+  # Fake camera/microphone so the permission scenarios can request them on a runner without
+  # devices (engine area: Gecko reads MOSAIC_FAKE_MEDIA; WebView2 the browser argument).
+  MOSAIC_FAKE_MEDIA: '1'
+  WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--use-fake-device-for-media-stream'
 
 jobs:
   selftest:

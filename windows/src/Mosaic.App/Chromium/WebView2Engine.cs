@@ -19,7 +19,7 @@ namespace Mosaic.App.Chromium;
 /// <see cref="IChromiumExtensionHost"/> work. That part is experimental; see
 /// <see cref="ExtensionManager"/>.</para>
 /// </remarks>
-internal sealed class WebView2Engine : IChromiumEngine, IChromiumExtensionHost
+internal sealed class WebView2Engine : IChromiumEngine, IChromiumExtensionHost, Mosaic.Core.Privacy.IPrivateChromiumEngine // privacy: private tabs
 {
     private const string RuntimeDownloadPage = "https://developer.microsoft.com/microsoft-edge/webview2/";
 
@@ -149,9 +149,14 @@ internal sealed class WebView2Engine : IChromiumEngine, IChromiumExtensionHost
             """;
     }
 
-    public IChromiumBrowser CreateBrowser(string url)
+    public IChromiumBrowser CreateBrowser(string url) => CreateBrowser(url, isPrivate: false);
+
+    // privacy: a private tab's browser is InPrivate (Features/Privacy/ChromiumPrivacy.cs).
+    public IChromiumBrowser CreatePrivateBrowser(string url) => CreateBrowser(url, isPrivate: true);
+
+    private IChromiumBrowser CreateBrowser(string url, bool isPrivate)
     {
-        var browser = new WebView2Browser(this, url);
+        var browser = new WebView2Browser(this, url, isPrivate);
         ViewHost?.Children.Add(browser.View);
         browser.Start();
         return browser;
@@ -178,6 +183,9 @@ internal sealed class WebView2Engine : IChromiumEngine, IChromiumExtensionHost
                 System.Diagnostics.Trace.TraceError($"[WebView2Engine] Configuring the environment failed: {error}");
             }
             environment = CoreWebView2Environment.CreateWithOptionsAsync("", AppPaths.ChromiumData, options).AsTask();
+            environment.ContinueWith(_ => Mosaic.Core.Performance.StartupTrace.Mark(Mosaic.Core.Performance.StartupTrace.ChromiumReady),
+                CancellationToken.None, TaskContinuationOptions.OnlyOnRanToCompletion, TaskScheduler.Default);
+            Features.Privacy.ChromiumPrivacy.EnvironmentCreated(environment); // privacy: data operations with no tab open
         }
         return environment;
     }
@@ -188,6 +196,7 @@ internal sealed class WebView2Engine : IChromiumEngine, IChromiumExtensionHost
     /// </summary>
     internal async Task BrowserReadyAsync(WebView2Browser browser)
     {
+        if (browser.IsPrivate) return; // privacy: extensions live in the normal profile, never the InPrivate one
         readyBrowsers.Add(browser);
         if (readyBrowsers.Count == 1) extensionSync = OnReady?.Invoke();
         if (extensionSync is { } sync)

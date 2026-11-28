@@ -88,7 +88,19 @@ const blocker = {
   observing: false,
   /** Requests blocked since each tab's current page started loading. */
   blocked: new WeakMap(),
+  /**
+   * Set by `beginBlocker` until the first engine is ready: tabs' requests are suspended
+   * (`held`) rather than let through, and decided once it is. Pages themselves load at once.
+   * Never set on macOS, which waits for `configureBlocker` before loading pages.
+   */
+  holding: false,
+  held: [],
+  heldCosmetic: [],
+  holdTimer: null,
 };
+
+/** The longest a request waits for the engine; after this it goes through unfiltered. */
+const HOLD_LIMIT_MS = 20000;
 
 function isAllowlisted(hostname) {
   let host = hostname.startsWith("www.") ? hostname.slice(4) : hostname;
@@ -127,25 +139,80 @@ function onHttpRequest(subject) {
       privacyResetBlocked(tab); // privacy area: blocker dashboard
       return;
     }
-    if (!blocker.enabled || blocker.engine === null) {
+    if (!blocker.enabled) {
       return;
     }
-    const page = browser.currentURI;
-    if (!page || !page.schemeIs("http") && !page.schemeIs("https")) {
+    if (blocker.engine === null) {
+      // Gecko has started and its engine is still compiling (beginBlocker): wait for it.
+      if (blocker.holding) {
+        holdRequest(channel, tab, browser, request.finalURL, type);
+      }
       return;
     }
-    if (isAllowlisted(page.host)) {
-      return;
-    }
-    if (blocker.engine.match(request.finalURL, page.spec, type) !== 1) {
-      return;
-    }
-    channel.cancel(Cr.NS_ERROR_ABORT);
-    blocker.blocked.set(tab, (blocker.blocked.get(tab) ?? 0) + 1);
-    privacyNoteBlocked(tab, request.finalURL, type, page.spec); // privacy area: blocker dashboard
+    filterRequest(channel, tab, browser, request.finalURL, type);
   } catch (error) {
     // A request the blocker cannot classify is let through.
     console.error("Mosaic blocker:", error);
+  }
+}
+
+/** Puts one request of a tab to the engine and cancels it if a filter blocks it. */
+function filterRequest(channel, tab, browser, url, type) {
+  const page = browser.currentURI;
+  if (!page || !page.schemeIs("http") && !page.schemeIs("https")) {
+    return;
+  }
+  if (isAllowlisted(page.host)) {
+    return;
+  }
+  if (blocker.engine.match(url, page.spec, type) !== 1) {
+    return;
+  }
+  channel.cancel(Cr.NS_ERROR_ABORT);
+  blocker.blocked.set(tab, (blocker.blocked.get(tab) ?? 0) + 1);
+  privacyNoteBlocked(tab, url, type, page.spec); // privacy area: blocker dashboard
+}
+
+/** Suspends a request until the engine is ready (see `blocker.holding`). */
+function holdRequest(channel, tab, browser, url, type) {
+  try {
+    channel.suspend();
+  } catch (_) {
+    return; // cannot be held: it goes through
+  }
+  blocker.held.push({ channel, tab, browser, url, type });
+  if (!blocker.holdTimer) {
+    const { setTimeout } = ChromeUtils.importESModule("resource://gre/modules/Timer.sys.mjs");
+    blocker.holdTimer = setTimeout(releaseHeld, HOLD_LIMIT_MS);
+  }
+}
+
+/** Ends holding: decides every held request with the engine (if there is one) and resumes it. */
+function releaseHeld() {
+  blocker.holding = false;
+  if (blocker.holdTimer) {
+    const { clearTimeout } = ChromeUtils.importESModule("resource://gre/modules/Timer.sys.mjs");
+    clearTimeout(blocker.holdTimer);
+    blocker.holdTimer = null;
+  }
+  const held = blocker.held;
+  blocker.held = [];
+  for (const entry of held) {
+    try {
+      if (blocker.enabled && blocker.engine !== null && entry.tab.isConnected) {
+        filterRequest(entry.channel, entry.tab, entry.browser, entry.url, entry.type);
+      }
+    } catch (error) {
+      console.error("Mosaic blocker:", error);
+    }
+    try {
+      entry.channel.resume();
+    } catch (_) {}
+  }
+  const cosmetic = blocker.heldCosmetic;
+  blocker.heldCosmetic = [];
+  for (const message of cosmetic) {
+    onCosmeticRequest(message);
   }
 }
 
@@ -238,6 +305,33 @@ if (Services.appinfo.OS === "WINNT") {
   Object.assign(FORWARDED, { d: "bookmarkPage", h: "showHistory" });
   Object.assign(FORWARDED_WITH_SHIFT, { o: "showBookmarks" });
 }
+/** "WINNT" on Windows. */
+const IS_WINDOWS = Services.appinfo.OS === "WINNT";
+
+/**
+ * Engine area, Windows only: Mosaic's find bar replaces Firefox's there too, once Mosaic has
+ * called configurePageFeatures (a Mosaic for Windows without the find bar keeps Firefox's).
+ * Ctrl+F, Ctrl+G / Ctrl+Shift+G and F3 / Shift+F3. Returns the event type, or null.
+ */
+function windowsFindShortcut(event) {
+  if (!IS_WINDOWS || !page.configured || event.altKey || event.metaKey) {
+    return null;
+  }
+  if (event.key === "F3" && !event.ctrlKey) {
+    return event.shiftKey ? "findPrevious" : "findNext";
+  }
+  if (!event.ctrlKey) {
+    return null;
+  }
+  const key = event.key.toLowerCase();
+  if (key === "f" && !event.shiftKey) {
+    return "find";
+  }
+  if (key === "g") {
+    return event.shiftKey ? "findPrevious" : "findNext";
+  }
+  return null;
+}
 
 /**
  * Gecko's own shortcuts for whole windows: close window, reopen closed window,
@@ -251,6 +345,13 @@ const SWALLOWED_WITH_SHIFT = new Set(IS_MAC ? ["w", "n", "p"] : ["w", "n", "p", 
 function onKeyDown(event) {
   // productivity: shortcuts the user assigned in Mosaic (see forwardCustomShortcut).
   if (forwardCustomShortcut(event)) {
+    return;
+  }
+  const find = windowsFindShortcut(event);
+  if (find) {
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    pendingEvents.push({ type: find });
     return;
   }
   if (!hasShortcutModifier(event)) {
@@ -630,13 +731,23 @@ const page = {
   /** Pending permission requests Mosaic is asked about; id → request record. */
   requests: new Map(),
   nextRequestId: 1,
+  /** Mosaic for Windows: page events are also kept here, with their details, for takePageEvents(). */
+  keepEvents: false,
+  keptEvents: [],
 };
 
 const { setTimeout, clearTimeout } = ChromeUtils.importESModule("resource://gre/modules/Timer.sys.mjs");
 
 /** Queues an event for Mosaic with a payload (`detail`, a JSON string). */
 function postPageEvent(type, tab, detail) {
-  pendingEvents.push({ type, tab: tab ? idOf(tab) : null, detail: JSON.stringify(detail ?? {}) });
+  const event = { type, tab: tab ? idOf(tab) : null, detail: JSON.stringify(detail ?? {}) };
+  pendingEvents.push(event);
+  if (page.keepEvents) {
+    page.keptEvents.push(event);
+    if (page.keptEvents.length > 200) {
+      page.keptEvents.shift();
+    }
+  }
 }
 
 
@@ -770,7 +881,8 @@ function patchWebRTC() {
 function onBlockedPopups(event) {
   const browser = event.target;
   const tab = tabForBrowser(browser);
-  const blocker = browser?.popupAndRedirectBlocker;
+  // Older Gecko releases call it popupBlocker.
+  const blocker = browser?.popupAndRedirectBlocker ?? browser?.popupBlocker;
   if (!tab || !blocker) {
     return;
   }
@@ -1069,7 +1181,36 @@ export const Agent = {
    *   listPaths       filter list files
    * Returns the number of network filters in effect.
    */
+  /**
+   * Windows: called as soon as Gecko has started, before `configureBlocker` (which takes a few
+   * seconds to compile the lists). Until the first engine is ready, tabs' requests are held
+   * instead of let through, so pages can start loading at once and are still filtered.
+   */
+  beginBlocker(enabled, allowlist) {
+    blocker.enabled = !!enabled;
+    blocker.allowlist = new Set(allowlist);
+    if (blocker.engine === null) {
+      blocker.holding = true;
+    }
+    if (!blocker.observing) {
+      Services.obs.addObserver(onHttpRequest, "http-on-modify-request");
+      blocker.observing = true;
+    }
+    return "true";
+  },
+
   async configureBlocker(bundlePath, suffixListPath, listPaths, enabled, allowlist) {
+    try {
+      return await this.loadBlocker(bundlePath, suffixListPath, listPaths, enabled, allowlist);
+    } finally {
+      // Held requests are decided by the new engine, or let through if it did not load.
+      if (blocker.holding || blocker.held.length || blocker.heldCosmetic.length) {
+        releaseHeld();
+      }
+    }
+  },
+
+  async loadBlocker(bundlePath, suffixListPath, listPaths, enabled, allowlist) {
     blocker.enabled = !!enabled;
     blocker.allowlist = new Set(allowlist);
 
@@ -1404,9 +1545,20 @@ export const Agent = {
    * after `setup`. Options:
    *   fakeMedia  test runs only: fake camera/microphone streams and a fixed
    *              location, so no system permission dialog appears.
+   *   keepEvents also keep each page event, with its details, for
+   *              takePageEvents() (Mosaic for Windows, whose engine passes only
+   *              the event types of state() on).
    */
   configurePageFeatures(options = {}) {
     const win = requireWindow();
+    if (options.keepEvents) {
+      page.keepEvents = true;
+    }
+    if (IS_WINDOWS && !page.configured) {
+      // Page full screen fills the Gecko window only: Mosaic's window, of which Gecko's is a
+      // child window, is the one that goes full screen (on the pageFullscreen event).
+      Services.prefs.setBoolPref("full-screen-api.ignore-widgets", true);
+    }
     if (!page.configured) {
       page.configured = true;
       Services.prefs.setBoolPref("accessibility.typeaheadfind.enablesound", false);
@@ -1437,6 +1589,10 @@ export const Agent = {
       Services.prefs.setBoolPref("geo.provider.use_corelocation", false);
       Services.prefs.setStringPref("geo.provider.network.url",
         'data:application/json,{"location":{"lat":51.5007,"lng":-0.1246},"accuracy":20}');
+      if (IS_WINDOWS) {
+        // The fixed location above, not Windows' location service.
+        Services.prefs.setBoolPref("geo.provider.ms-windows-location", false);
+      }
     }
     return "true";
   },
@@ -1484,6 +1640,15 @@ export const Agent = {
       tabs.push({ id: idOf(tab), zoom, muted: !!tab.muted });
     }
     return JSON.stringify(tabs);
+  },
+
+  /**
+   * The page events (permissionRequest, permissionCancel, popupBlocked,
+   * pageFullscreen) queued since the last call, with their details:
+   * [{ type, tab, detail }]. Only kept after configurePageFeatures({ keepEvents: true }).
+   */
+  takePageEvents() {
+    return JSON.stringify(page.keptEvents.splice(0));
   },
 
   /** Answers a `permissionRequest` event. Returns false if it is no longer pending. */
@@ -1537,7 +1702,8 @@ export const Agent = {
 
   /** Opens the pop-ups the page in tab `id` was stopped from opening. */
   async openBlockedPopups(id) {
-    await requireTab(id).browser.popupAndRedirectBlocker?.unblockAllPopups();
+    const { browser } = requireTab(id);
+    await (browser.popupAndRedirectBlocker ?? browser.popupBlocker)?.unblockAllPopups();
     return "true";
   },
 
@@ -2111,6 +2277,10 @@ function topHostname(data) {
 }
 
 function onCosmeticRequest(message) {
+  if (blocker.engine === null && blocker.holding && blocker.enabled && privacy.cosmeticEnabled) {
+    blocker.heldCosmetic.push(message); // answered once the engine is ready (releaseHeld)
+    return;
+  }
   const data = message.data;
   const reply = { id: data.id, generic: false, css: "", genericCSS: "" };
   try {
@@ -2411,8 +2581,9 @@ const PrivacyAgent = {
   },
 };
 
-// ⇧⌘N opens a private tab in Mosaic (Gecko's own private window is swallowed above).
-if (IS_MAC) {
+// ⇧⌘N (Ctrl+Shift+N on Windows) opens a private tab in Mosaic (Gecko's own
+// private window is swallowed above).
+if (IS_MAC || Services.appinfo.OS === "WINNT") {
   FORWARDED_WITH_SHIFT.n = "newPrivateTab";
 }
 

@@ -1,7 +1,6 @@
 namespace Mosaic.Core.WindowsIntegration;
 
 /// <summary>A task on Mosaic's taskbar jump list: starts <c>Mosaic.exe</c> with <see cref="Arguments"/>.</summary>
-/// <param name="IconIndex">Icon resource index in Mosaic.exe (0, the app icon, is the only one it has).</param>
 public sealed record JumpListTask(string Title, string Arguments, string Description, int IconIndex = 0);
 
 /// <summary>

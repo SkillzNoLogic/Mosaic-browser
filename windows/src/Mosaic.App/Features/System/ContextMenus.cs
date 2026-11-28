@@ -68,7 +68,14 @@ public static class ContextMenus
     }
 
     /// <summary>Closes the menu shown through here, if any.</summary>
-    public static void CloseOpen() => open?.Hide();
+    public static void CloseOpen()
+    {
+        if (open is not { } flyout) return;
+        flyout.Hide();
+        // Closed is raised later; the menu is gone (and the page uncovered) from here.
+        open = null;
+        FeatureMounts.CoverPage(CoverId, false);
+    }
 
     private static MenuFlyoutItemBase Element(MenuItemSpec item)
     {

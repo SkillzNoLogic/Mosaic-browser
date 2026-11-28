@@ -102,9 +102,13 @@ internal sealed class EngineSettingsPage : PlatformPage
     {
         var runtime = model.Gecko.Runtime;
         var installer = model.Platform.Runtime;
+        var privateCopy = installer.InstalledRuntime;
         var detail = runtime is null
-            ? model.GeckoRuntimeMissing ? "No Gecko runtime installed" : $"Firefox ESR {installer.InstalledRuntime?.Version} · Mosaic’s private copy"
-            : $"{runtime.Name} {runtime.Version} · {SourceLabel(runtime, installer)}";
+            ? model.GeckoRuntimeMissing ? "No Gecko runtime installed" : $"Firefox ESR {privateCopy?.Version} · Mosaic’s private copy"
+            : privateCopy is not null && SourceLabel(runtime, installer) != "Mosaic’s private copy"
+                // Installed while another Gecko ran: Mosaic uses the private copy from the engine's next start.
+                ? $"Firefox ESR {privateCopy.Version} · Mosaic’s private copy (in use from the next start; now {runtime.Name} {runtime.Version})"
+                : $"{runtime.Name} {runtime.Version} · {SourceLabel(runtime, installer)}";
         Border status = model.GeckoRuntimeMissing ? Badge("Not installed", Tone.Warning) : model.Gecko.Status switch
         {
             GeckoStatus.Running => Badge("Running", Tone.Positive),

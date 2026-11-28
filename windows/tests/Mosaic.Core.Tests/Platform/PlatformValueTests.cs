@@ -343,3 +343,22 @@ public class ExtensionPermissionsTests
         Assert.Same(ExtensionPermissions.None, ExtensionPermissions.Read(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"))));
     }
 }
+
+public class PlatformStoreTests
+{
+    [Fact]
+    public async Task SavesInTheBackgroundAndOnlyWhatIsLeftBeforeExit()
+    {
+        var folder = UpdatePackageTests.TestFolder();
+        var store = new PlatformStore(Path.Combine(folder, "platform.json"));
+        Assert.Null(store.SaveBeforeExit());  // nothing changed
+
+        store.Set("updateAutoInstall", true);
+        store.SaveBeforeExit()?.Join();
+        await store.FlushAsync();
+        Assert.Null(store.SaveBeforeExit());  // already on disk
+        Assert.True(new PlatformStore(store.Path).GetBool("updateAutoInstall"));
+        Assert.Equal(["platform.json"], Directory.GetFiles(folder).Select(Path.GetFileName));
+        Assert.Null(new PlatformStore(null).SaveBeforeExit());
+    }
+}

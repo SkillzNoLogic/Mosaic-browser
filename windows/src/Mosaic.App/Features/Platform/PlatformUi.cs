@@ -79,11 +79,24 @@ internal static class PlatformUi
         return panel;
     }
 
-    public static StackPanel Row(double spacing = 8, params UIElement[] children)
+    /// <summary>Controls side by side, wrapping onto the next line when the pane is narrow.</summary>
+    public static WrapPanel Row(double spacing = 8, params UIElement[] children)
     {
-        var panel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = spacing };
+        var panel = new WrapPanel { Spacing = spacing };
         foreach (var child in children) panel.Children.Add(child);
         return panel;
+    }
+
+    /// <summary>An icon beside text that wraps (a horizontal StackPanel would never wrap it).</summary>
+    private static Grid IconText(FontIcon glyph, TextBlock text)
+    {
+        var grid = new Grid { ColumnSpacing = 8 };
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.Children.Add(glyph);
+        Grid.SetColumn(text, 1);
+        grid.Children.Add(text);
+        return grid;
     }
 
     /// <summary>Label on the left, control on the right.</summary>
@@ -131,7 +144,7 @@ internal static class PlatformUi
 
     public enum Capability { Yes, No, Info }
 
-    public static StackPanel CapabilityRow(Capability kind, string text)
+    public static Grid CapabilityRow(Capability kind, string text)
     {
         var (icon, brush) = kind switch
         {
@@ -143,12 +156,12 @@ internal static class PlatformUi
         glyph.Foreground = brush;
         glyph.VerticalAlignment = VerticalAlignment.Top;
         glyph.Margin = new Thickness(0, 3, 0, 0);
-        var row = Row(8, glyph, new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, MaxWidth = 640 });
+        var row = IconText(glyph, new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap });
         AutomationProperties.SetName(row, text);
         return row;
     }
 
-    public static StackPanel Message(string text, Tone tone)
+    public static Grid Message(string text, Tone tone)
     {
         var (icon, brush) = tone switch
         {
@@ -161,8 +174,8 @@ internal static class PlatformUi
         glyph.Foreground = brush;
         glyph.VerticalAlignment = VerticalAlignment.Top;
         glyph.Margin = new Thickness(0, 3, 0, 0);
-        var label = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true, MaxWidth = 640, Foreground = tone == Tone.Neutral ? Secondary : brush };
-        var row = Row(8, glyph, label);
+        var label = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true, Foreground = tone == Tone.Neutral ? Secondary : brush };
+        var row = IconText(glyph, label);
         AutomationProperties.SetName(row, text);
         AutomationProperties.SetLiveSetting(row, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
         return row;
@@ -239,11 +252,25 @@ internal abstract class PlatformPage : UserControl
             },
         };
         AutomationProperties.SetName(this, title);
-        Loaded += (_, _) => Attach();
+        Loaded += (_, _) =>
+        {
+            Shown = new WeakReference<PlatformPage>(this);
+            Attach();
+        };
         Unloaded += (_, _) => Detach();
     }
 
     protected StackPanel Body => (StackPanel)((ScrollViewer)Content).Content;
+
+    /// <summary>The platform settings page most recently shown (automation scrolls it for screenshots).</summary>
+    internal static WeakReference<PlatformPage>? Shown { get; private set; }
+
+    /// <summary>Scrolls to a fraction (0…1) of the page's height.</summary>
+    internal void ScrollTo(double fraction)
+    {
+        var scroller = (ScrollViewer)Content;
+        scroller.ChangeView(null, Math.Clamp(fraction, 0, 1) * scroller.ScrollableHeight, null, disableAnimation: true);
+    }
 
     /// <summary>A section whose content <paramref name="render"/> fills again whenever one of <paramref name="sources"/> changes.</summary>
     protected StackPanel Section(Action<StackPanel> render, params INotifyPropertyChanged?[] sources)
@@ -326,4 +353,68 @@ internal sealed class Signal : INotifyPropertyChanged
     public event PropertyChangedEventHandler? PropertyChanged;
 
     public void Raise() => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
+}
+
+/// <summary>Lays children out left to right and starts a new line when the next one does not fit.</summary>
+internal sealed class WrapPanel : Panel
+{
+    public double Spacing { get; set; } = 8;
+    public double LineSpacing { get; set; } = 6;
+
+    protected override global::Windows.Foundation.Size MeasureOverride(global::Windows.Foundation.Size available)
+    {
+        double x = 0, y = 0, line = 0, width = 0;
+        foreach (var child in Children)
+        {
+            child.Measure(new global::Windows.Foundation.Size(available.Width, double.PositiveInfinity));
+            var size = child.DesiredSize;
+            if (size.Width <= 0) continue;
+            if (x > 0 && x + size.Width > available.Width)
+            {
+                y += line + LineSpacing;
+                x = 0;
+                line = 0;
+            }
+            x += size.Width + Spacing;
+            line = Math.Max(line, size.Height);
+            width = Math.Max(width, x - Spacing);
+        }
+        return new global::Windows.Foundation.Size(double.IsInfinity(available.Width) ? width : Math.Min(width, available.Width), y + line);
+    }
+
+    protected override global::Windows.Foundation.Size ArrangeOverride(global::Windows.Foundation.Size final)
+    {
+        double x = 0, y = 0, line = 0;
+        var row = new List<(UIElement Child, double X)>();
+        void Flush()
+        {
+            foreach (var (child, left) in row)
+            {
+                var size = child.DesiredSize;
+                child.Arrange(new global::Windows.Foundation.Rect(left, y + (line - size.Height) / 2, Math.Min(size.Width, final.Width), size.Height));
+            }
+            row.Clear();
+        }
+        foreach (var child in Children)
+        {
+            var size = child.DesiredSize;
+            if (size.Width <= 0)
+            {
+                child.Arrange(new global::Windows.Foundation.Rect(0, 0, 0, 0));
+                continue;
+            }
+            if (x > 0 && x + size.Width > final.Width)
+            {
+                Flush();
+                y += line + LineSpacing;
+                x = 0;
+                line = 0;
+            }
+            row.Add((child, x));
+            x += size.Width + Spacing;
+            line = Math.Max(line, size.Height);
+        }
+        Flush();
+        return final;
+    }
 }

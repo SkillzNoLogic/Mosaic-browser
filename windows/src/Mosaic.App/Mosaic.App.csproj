@@ -26,6 +26,14 @@
   <PropertyGroup Condition="$([MSBuild]::IsOSPlatform(Windows)) and '$(RuntimeIdentifier)' != ''">
     <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
   </PropertyGroup>
+  <!-- perf: ReadyToRun (precompiled code for Mosaic's and the Windows App SDK's assemblies) when
+       publishing for a runtime. Measured on CI (windows/docs/performance.md, "Publish settings"):
+       warm start to first frame -40 % on x64 and -34 % on ARM64, cold -18 % / -25 %, for +56 MB
+       (x64) / +69 MB (ARM64). Composite ReadyToRun, TieredPGO=false, InvariantGlobalization
+       and trimming were measured and not adopted (see the same page). -->
+  <PropertyGroup Condition="'$(RuntimeIdentifier)' != ''">
+    <PublishReadyToRun>true</PublishReadyToRun>
+  </PropertyGroup>
   <!-- Compile-only on macOS/Linux: these steps run Windows executables (makepri, mt). -->
   <PropertyGroup Condition="!$([MSBuild]::IsOSPlatform(Windows))">
     <AppxGeneratePriEnabled>false</AppxGeneratePriEnabled>

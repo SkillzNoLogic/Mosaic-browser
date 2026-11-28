@@ -95,11 +95,11 @@ internal sealed class TitleBarBridge
     {
         if (scheduled) return;
         scheduled = true;
-        window.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+        ShellUi.Later(window.DispatcherQueue, () =>
         {
             scheduled = false;
             UpdatePassthrough();
-        });
+        }, Microsoft.UI.Dispatching.DispatcherQueuePriority.Low);
     }
 
     private void UpdatePassthrough()

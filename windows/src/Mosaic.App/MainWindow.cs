@@ -12,6 +12,7 @@ using Mosaic.App.Chromium;
 using Mosaic.App.Features;
 using Mosaic.App.Hosting;
 using Mosaic.Core.Browser;
+using Mosaic.Core.Gecko;
 using Windows.Graphics;
 using Windows.System;
 using Windows.UI;
@@ -114,6 +115,15 @@ public sealed class MainWindow : Window
         root.AddHandler(UIElement.KeyDownEvent, new KeyEventHandler(Root_KeyDown), handledEventsToo: true);
         root.Children.Add(CreateShell());
         Content = root;
+        // WinUI's content window has no text, so screen readers (and UI Automation's Tab walk)
+        // meet an unnamed pane whenever the focus is inside a Chromium page it hosts.
+        root.Loaded += (_, _) =>
+        {
+            if (FindWindowExW(Handle, 0, "Microsoft.UI.Content.DesktopChildSiteBridge", null) is var bridge and not 0)
+            {
+                SetWindowTextW(bridge, "Mosaic");
+            }
+        };
 
         uiSettings.AdvancedEffectsEnabledChanged += (_, _) => DispatcherQueue.TryEnqueue(ApplyMaterial);
         ApplyMaterial();
@@ -294,6 +304,11 @@ public sealed class MainWindow : Window
         }
         if (args.DidSizeChange) UpdateInteractiveRegions();
         if (args.DidPresenterChange) PageFullScreenChanged?.Invoke();
+        // Gecko's state is polled rarely while nobody can see it (no fast timers when hidden).
+        if (model.Gecko is GeckoEngine gecko)
+        {
+            gecko.InBackground = !AppWindow.IsVisible || overlapped.State == OverlappedPresenterState.Minimized;
+        }
     }
 
     private void SavePlacement()

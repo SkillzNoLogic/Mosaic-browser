@@ -4,8 +4,7 @@ namespace Mosaic.Core.WindowsIntegration;
 /// One entry of a context menu, independent of WinUI so areas can build menus in Core and test
 /// them; the app's <c>ContextMenus.Show</c> turns a list of these into a Fluent <c>MenuFlyout</c>.
 /// </summary>
-/// <param name="Title">The label (an access key may be marked with <c>&amp;</c>, as in "&amp;Copy").</param>
-/// <param name="Invoke">What clicking does (null for a submenu or a disabled entry).</param>
+/// <remarks><c>Title</c> may mark an access key with <c>&amp;</c> ("&amp;Copy"); <c>Invoke</c> is null for a submenu or a disabled entry.</remarks>
 public sealed record MenuItemSpec(string Title, Action? Invoke = null)
 {
     /// <summary>An <c>Icons</c> name ("copy", "doc.on.doc", …).</summary>

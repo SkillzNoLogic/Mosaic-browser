@@ -9,6 +9,7 @@ using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Shapes;
 using Mosaic.Core.Browser;
+using Mosaic.Core.Privacy;
 using Mosaic.Core.Shell;
 using Mosaic.Core.Tabs;
 using Mosaic.App.Features.Tabs;
@@ -47,7 +48,8 @@ internal sealed class TabItemView : Grid
     private readonly Border tile;
     private readonly TextBlock initial;
     private readonly Ellipse dot;
-    private readonly ProgressRing spinner;
+    private readonly Grid spinnerHost;
+    private ProgressRing? spinner;
     private readonly Border stripe;
     private readonly FontIcon muted;
     private bool hovering;
@@ -84,11 +86,11 @@ internal sealed class TabItemView : Grid
             Child = initial,
         };
         dot = new Ellipse { Width = 6, Height = 6, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, -2, -2) };
-        spinner = new ProgressRing { Width = 14, Height = 14, IsActive = false, Visibility = Visibility.Collapsed };
+        spinnerHost = new Grid();
         var iconHost = new Grid { Width = 18 * m.Scale, Height = 18 * m.Scale, VerticalAlignment = VerticalAlignment.Center };
         iconHost.Children.Add(tile);
         iconHost.Children.Add(dot);
-        iconHost.Children.Add(spinner);
+        iconHost.Children.Add(spinnerHost);
         AutomationProperties.SetAccessibilityView(iconHost, Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw);
 
         title = ShellUi.Text("", m.Font - (look == TabLook.Row ? 0 : 0.5));
@@ -136,7 +138,14 @@ internal sealed class TabItemView : Grid
         PointerPressed += OnPointerPressed;
         // The tabs area's tab menu (pin, mute, duplicate, groups, workspaces, close…) and its
         // drag-and-drop rules.
-        main.ContextFlyout = TabsMenus.ForTab(shell.Model, tab);
+        main.ContextRequested += (_, e) =>
+        {
+            // The tabs area's menu, built the first time it is asked for.
+            main.ContextFlyout ??= TabsMenus.ForTab(shell.Model, tab);
+            if (e.TryGetPosition(main, out var point)) main.ContextFlyout.ShowAt(main, new Microsoft.UI.Xaml.Controls.Primitives.FlyoutShowOptions { Position = point });
+            else main.ContextFlyout.ShowAt(main);
+            e.Handled = true;
+        };
         CanDrag = true;
         AllowDrop = true;
         DragStarting += (_, e) => TabDragDrop.Start(e, tab);
@@ -156,7 +165,7 @@ internal sealed class TabItemView : Grid
         {
             tab.PropertyChanged -= handler;
             theme.SystemSettingsChanged -= Refresh;
-            spinner.IsActive = false;
+            if (spinner is not null) spinner.IsActive = false;
         };
     }
 
@@ -180,8 +189,25 @@ internal sealed class TabItemView : Grid
         var first = tab.DisplayTitle.FirstOrDefault(char.IsLetterOrDigit);
         initial.Text = tab.IsStartPage ? "+" : first != default ? char.ToUpperInvariant(first).ToString() : "\u2022";
         dot.Fill = new SolidColorBrush(ShellTheme.EngineTint(tab.Engine));
-        spinner.IsActive = tab.IsLoading;
-        spinner.Visibility = tab.IsLoading ? Visibility.Visible : Visibility.Collapsed;
+        // Private tabs (privacy area) wear the private badge.
+        var isPrivate = tab.IsPrivate;
+        if (isPrivate)
+        {
+            initial.Text = "";
+            tile.Child = ShellUi.Icon("private", 11 * shell.Theme.Metrics.Scale, new SolidColorBrush(Microsoft.UI.Colors.White));
+            tile.Background = new SolidColorBrush(ShellTheme.C(0x5B, 0x3F, 0xB5));
+        }
+        else if (tile.Child is not TextBlock)
+        {
+            tile.Child = initial;
+            tile.Background = shell.Theme.AccentSubtle;
+        }
+        if (tab.IsLoading && spinner is null) spinnerHost.Children.Add(spinner = new ProgressRing { Width = 14, Height = 14 });
+        if (spinner is not null)
+        {
+            spinner.IsActive = tab.IsLoading;
+            spinner.Visibility = tab.IsLoading ? Visibility.Visible : Visibility.Collapsed;
+        }
         tile.Visibility = tab.IsLoading ? Visibility.Collapsed : Visibility.Visible;
         background.Background = selected
             ? (look == TabLook.Shaped && theme.Layout.Appearance.ToolbarSurface ? theme.Surface : look == TabLook.Row ? theme.SidebarSelection : theme.SelectedTab)
@@ -207,7 +233,7 @@ internal sealed class TabItemView : Grid
         {
             stripe.Visibility = Visibility.Collapsed;
         }
-        var state = string.Join(", ", new[] { tab.IsPinned ? "pinned" : null, tab.IsMuted ? "muted" : null }.Where(x => x is not null));
+        var state = string.Join(", ", new[] { isPrivate ? "private" : null, tab.IsPinned ? "pinned" : null, tab.IsMuted ? "muted" : null }.Where(x => x is not null));
         AutomationProperties.SetName(main, state.Length > 0 ? $"{tab.AccessibleName}, {state}" : tab.AccessibleName);
         AutomationProperties.SetItemStatus(main, selected ? "Selected" : "");
         ToolTipService.SetToolTip(main, $"{tab.DisplayTitle}\n{tab.EngineHint}");
@@ -234,7 +260,12 @@ internal sealed class GroupHeaderView : Button
         HorizontalAlignment = vertical ? HorizontalAlignment.Stretch : HorizontalAlignment.Left;
         HorizontalContentAlignment = HorizontalAlignment.Left;
         Click += (_, _) => shell.Model.ToggleGroupCollapsed(group.Id);
-        ContextFlyout = TabsMenus.ForGroup(shell.Model, group);
+        ContextRequested += (_, e) =>
+        {
+            ContextFlyout ??= TabsMenus.ForGroup(shell.Model, group);
+            ContextFlyout.ShowAt(this);
+            e.Handled = true;
+        };
         CanDrag = true;
         DragStarting += (_, e) => TabDragDrop.StartGroup(e, group.Id);
         var name = $"Group {group.Name}, {group.Color.DisplayName()}, {(group.IsCollapsed ? "collapsed" : "expanded")}";
@@ -271,7 +302,7 @@ internal abstract class TabCollectionView : Grid
     {
         if (scheduled) return;
         scheduled = true;
-        DispatcherQueue.TryEnqueue(() =>
+        ShellUi.Later(DispatcherQueue, () =>
         {
             scheduled = false;
             Rebuild();
@@ -317,7 +348,9 @@ internal sealed class HorizontalTabStrip : TabCollectionView
             HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden,
             VerticalScrollMode = ScrollMode.Disabled,
             VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            IsTabStop = false,
         };
+        AutomationProperties.SetName(scroller, "Tab strip");
         AutomationProperties.SetName(this, "Tabs");
         AutomationProperties.SetLandmarkType(this, AutomationLandmarkType.Navigation);
         ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -333,7 +366,7 @@ internal sealed class HorizontalTabStrip : TabCollectionView
             newTab = ShellUi.IconButton(shell.Theme, "plus", "New Tab", "Ctrl+T", shell.Model.OpenNewTabFromShell);
             newTab.Margin = new Thickness(4, 0, 0, 0);
             newTab.VerticalAlignment = VerticalAlignment.Center;
-            newTab.ContextFlyout = TabsMenus.RecentlyClosed(shell.Model);
+            ShellUi.LazyContextMenu(newTab, () => TabsMenus.RecentlyClosed(shell.Model));
             SetColumn(newTab, 1);
             Children.Add(newTab);
         }
@@ -417,7 +450,9 @@ internal sealed class VerticalTabList : TabCollectionView
     {
         var theme = shell.Theme;
         var m = theme.Metrics;
-        Children.Add(new ScrollViewer { Content = rows, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollMode = ScrollMode.Disabled });
+        var rowScroller = new ScrollViewer { Content = rows, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollMode = ScrollMode.Disabled, IsTabStop = false };
+        AutomationProperties.SetName(rowScroller, "Tab list");
+        Children.Add(rowScroller);
         AutomationProperties.SetName(this, "Tabs");
         AutomationProperties.SetLandmarkType(this, AutomationLandmarkType.Navigation);
         var label = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
@@ -432,7 +467,7 @@ internal sealed class VerticalTabList : TabCollectionView
         }.Subtle(theme, Math.Max(theme.CornerRadius, 6));
         newTab.Padding = new Thickness(11, 0, 8, 0);
         newTab.Click += (_, _) => shell.Model.OpenNewTabFromShell();
-        newTab.ContextFlyout = TabsMenus.RecentlyClosed(shell.Model);
+        ShellUi.LazyContextMenu(newTab, () => TabsMenus.RecentlyClosed(shell.Model));
         newTab.Named("New Tab", "New Tab (Ctrl+T)");
         AllowDrop = true;
         DragOver += (_, e) => TabDragDrop.AcceptMove(e);
@@ -499,7 +534,8 @@ internal sealed class TabIconStrip : TabCollectionView
         top.Children.Add(ShellUi.IconButton(theme, "sidebar.left", "Expand the tab pane", "Ctrl+Shift+L", shell.Model.ToggleSidebar));
         top.Children.Add(ShellUi.IconButton(theme, "plus", "New Tab", "Ctrl+T", shell.Model.OpenNewTabFromShell));
         Children.Add(top);
-        var scroller = new ScrollViewer { Content = icons, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden };
+        var scroller = new ScrollViewer { Content = icons, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, IsTabStop = false };
+        AutomationProperties.SetName(scroller, "Tab icons");
         SetRow(scroller, 1);
         Children.Add(scroller);
         AutomationProperties.SetName(this, "Tabs");

@@ -23,8 +23,27 @@ public sealed class GeckoEngineOptions
     /// <summary>Extra command-line arguments for Gecko (tests pass <c>--headless</c>).</summary>
     public IReadOnlyList<string> ExtraArguments { get; init; } = [];
 
-    /// <summary>How often the agent's state is polled.</summary>
+    /// <summary>
+    /// How often the agent's state is polled while something is happening: a call was just made
+    /// (navigation, tab changes), a tab is loading, the agent reported events, or the user
+    /// clicked into the page (<see cref="GeckoEngine.NoteActivity"/>).
+    /// </summary>
     public TimeSpan PollInterval { get; init; } = TimeSpan.FromMilliseconds(200);
+
+    /// <summary>
+    /// How often it is polled when nothing is happening. Null: 1.5 s, or <see cref="PollInterval"/>
+    /// when that is shorter than its default (a test asking for constant polling).
+    /// </summary>
+    public TimeSpan? IdlePollInterval { get; init; }
+
+    /// <summary>How often it is polled while Mosaic's window is minimised or hidden (<see cref="GeckoEngine.InBackground"/>).</summary>
+    public TimeSpan BackgroundPollInterval { get; init; } = TimeSpan.FromSeconds(5);
+
+    /// <summary>How long after activity polling stays at <see cref="PollInterval"/>.</summary>
+    public TimeSpan ActivityWindow { get; init; } = TimeSpan.FromSeconds(3);
+
+    internal TimeSpan IdleInterval =>
+        IdlePollInterval ?? (PollInterval < TimeSpan.FromMilliseconds(200) ? PollInterval : TimeSpan.FromSeconds(1.5));
 
     /// <summary>
     /// Called on a thread-pool thread with the ID of the process Mosaic launched, immediately after
@@ -830,6 +849,7 @@ public sealed class GeckoEngine : IGeckoEngine
 
     public async Task<JsonNode?> CallAsync(string method, params object?[] arguments)
     {
+        NoteActivity();
         var script = AgentScript(method, arguments);
         RdpClient client;
         lock (_gate)
@@ -846,17 +866,70 @@ public sealed class GeckoEngine : IGeckoEngine
             static call => _ = call.Exception, // observed, so it is not reported as unobserved later
             CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
 
+    /// <summary>
+    /// Something just happened that Gecko's state will reflect (the user clicked into the page,
+    /// a command was sent): poll at the fast interval for a while, starting now.
+    /// </summary>
+    public void NoteActivity()
+    {
+        Interlocked.Exchange(ref _lastActivity, Environment.TickCount64);
+        CancellationTokenSource? sleeping;
+        lock (_gate) sleeping = _pollDelay;
+        try
+        {
+            sleeping?.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+            // That poll has already woken up.
+        }
+    }
+
+    /// <summary>
+    /// Mosaic's window is minimised or hidden: poll rarely (<see cref="GeckoEngineOptions.BackgroundPollInterval"/>).
+    /// Set by the app; activity still polls at the fast interval.
+    /// </summary>
+    public bool InBackground
+    {
+        get => _inBackground;
+        set
+        {
+            _inBackground = value;
+            if (!value) NoteActivity();
+        }
+    }
+
+    private volatile bool _inBackground;
+    private long _lastActivity = Environment.TickCount64;
+    /// <summary>The delay the poll loop is sleeping in, so activity can wake it. Guarded by _gate.</summary>
+    private CancellationTokenSource? _pollDelay;
+
+    /// <summary>
+    /// How long to wait before the next poll. The agent's state is a full snapshot taken on
+    /// Gecko's main thread, so polling at 200 ms all the time cost a third of a core with one
+    /// idle page on CI (perf, x64; more on ARM64): fast only while something is happening.
+    /// </summary>
+    internal TimeSpan NextPollDelay(GeckoSnapshot? snapshot)
+    {
+        bool busy = snapshot is not null && (snapshot.Events.Count > 0 || snapshot.Tabs.Any(tab => tab.Loading));
+        bool recent = Environment.TickCount64 - Interlocked.Read(ref _lastActivity) < (long)_options.ActivityWindow.TotalMilliseconds;
+        if (busy || recent) return _options.PollInterval;
+        return _inBackground ? _options.BackgroundPollInterval : _options.IdleInterval;
+    }
+
     private async Task PollAsync(Session session, RdpClient client)
     {
         var cancellation = session.Cancellation.Token;
         while (!cancellation.IsCancellationRequested && !client.IsClosed)
         {
+            GeckoSnapshot? polled = null;
             try
             {
                 var state = await client.EvaluateAsync(AgentCall("state")).ConfigureAwait(false);
                 if (state is JsonValue text && text.TryGetValue(out string? json) &&
                     ParseSnapshot(json) is { Ready: true } snapshot)
                 {
+                    polled = snapshot;
                     Raise(() =>
                     {
                         // Checked on delivery: a snapshot queued behind a Stop() describes a
@@ -872,13 +945,26 @@ public sealed class GeckoEngine : IGeckoEngine
                 // A failed poll is skipped; a closed connection ends the loop.
             }
 
+            using var delay = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+            lock (_gate) _pollDelay = delay;
             try
             {
-                await Task.Delay(_options.PollInterval, cancellation).ConfigureAwait(false);
+                await Task.Delay(NextPollDelay(polled), delay.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (!cancellation.IsCancellationRequested)
+            {
+                // Woken by activity: poll now.
             }
             catch (OperationCanceledException)
             {
                 return;
+            }
+            finally
+            {
+                lock (_gate)
+                {
+                    if (_pollDelay == delay) _pollDelay = null;
+                }
             }
         }
     }

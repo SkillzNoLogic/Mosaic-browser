@@ -501,6 +501,60 @@ public class SafeEngineSwitchTests
     });
 
     [Fact]
+    public void ASwitchDuringAPendingNavigationCarriesTheNewAddressOver() => TestLoop.Run(async () =>
+    {
+        using var fixture = Fixture();
+        var model = fixture.Model;
+        var tab = fixture.OpenGeckoTab("https://old.example/");
+        var geckoId = tab.GeckoId!.Value;
+        fixture.Gecko.Report(Snapshots.Tab(geckoId, "https://old.example/", "Old", selected: true));
+        await fixture.Time.AdvanceAsync(TimeSpan.FromMilliseconds(10));
+
+        model.Navigate("new.example/page");
+        // Gecko has not left the old page yet.
+        fixture.Gecko.Report(Snapshots.Tab(geckoId, "https://old.example/", "Old", loading: true, selected: true));
+        Assert.Equal("https://old.example/", tab.Url);
+
+        model.SetEngine(EngineKind.Chromium);
+        var staging = fixture.Chromium.Created.Single();
+        Assert.Equal(["https://new.example/page"], staging.Loads);
+
+        // The old engine moving on underneath does not abandon the switch.
+        fixture.Gecko.Report(Snapshots.Tab(geckoId, "https://new.example/page", "", loading: true, selected: true));
+        staging.RaiseLoadState(true);
+        staging.RaiseUrl("https://new.example/page");
+        staging.RaiseTitle("New");
+        staging.RaiseLoadState(false);
+        await fixture.Time.AdvanceAsync(TimeSpan.FromMilliseconds(150));
+
+        Assert.Equal(EngineKind.Chromium, tab.Engine);
+        Assert.Equal("https://new.example/page", tab.Url);
+        Assert.Equal("New", tab.Title);
+        Assert.Equal("committed to chromium", model.Platform.Switches.LastOutcome);
+    });
+
+    [Fact]
+    public void ASwitchToGeckoMidNavigationEndsOnTheNewAddress() => TestLoop.Run(async () =>
+    {
+        using var fixture = Fixture();
+        var model = fixture.Model;
+        var (tab, browser) = fixture.OpenChromiumTab("https://old.example/");
+        browser.RaiseLoadState(false);
+        await fixture.Time.AdvanceAsync(TimeSpan.FromMilliseconds(10));
+        model.Navigate("new.example/next");
+        browser.RaiseUrl("https://old.example/");  // still reporting the page it is leaving
+        fixture.Gecko.Handlers["pageStatus"] = _ => PageStatus("https://new.example/next", title: "Next");
+
+        model.SetEngine(EngineKind.Gecko);
+        await TestLoop.Settle();
+        Assert.Equal(["https://new.example/next", false], fixture.Gecko.CallsTo("openTab").Single());
+        await fixture.Time.AdvanceAsync(TimeSpan.FromMilliseconds(200));
+
+        Assert.Equal(EngineKind.Gecko, tab.Engine);
+        Assert.Equal("https://new.example/next", tab.Url);
+    });
+
+    [Fact]
     public void SameDocumentIgnoresTheFragment()
     {
         Assert.True(BrowserModel.SameDocument("https://a.example/x#one", "https://a.example/x#two"));

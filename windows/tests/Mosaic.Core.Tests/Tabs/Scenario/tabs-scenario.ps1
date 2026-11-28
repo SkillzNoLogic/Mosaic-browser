@@ -17,7 +17,11 @@
     Every check is recorded (PASS/FAIL) in results.txt in the output folder; the exit code is
     the number of failed checks (0 = all passed). Local pages only: no Internet needed.
 
-    Kept with the tabs area's tests; the qa area can adopt it under scripts/e2e.
+    Entry point for qa's area-suites (scripts\e2e\scenarios\zz-area-suites.ps1), like the
+    passwords and canvas suites: run it with powershell.exe -File, passing -AppPath,
+    -OutputDirectory and (optionally) -GeckoExe; it starts and quits its own Mosaic (the pipe
+    name is fixed) and needs no web server. Exit code = number of failed checks (0 = passed).
+    windows\scripts is found relative to this file (or pass -ScriptsDirectory).
 #>
 [CmdletBinding()]
 param(

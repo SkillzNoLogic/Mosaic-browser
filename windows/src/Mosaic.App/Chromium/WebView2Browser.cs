@@ -43,11 +43,18 @@ public sealed class WebView2Browser : IChromiumBrowser, IPageScriptHost
     private string? navigationKey;
     private int blockedCount;
 
-    internal WebView2Browser(WebView2Engine engine, string url)
+    internal WebView2Browser(WebView2Engine engine, string url, bool isPrivate = false)
     {
         this.engine = engine;
         pendingUrl = url;
+        IsPrivate = isPrivate; // privacy: InPrivate browser for a private tab
+        // A Tab stop in the window: screen readers announce it by this name (page title added).
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(View, "Web page");
+        TitleChanged += title => Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(View, title.Length > 0 ? $"Web page: {title}" : "Web page");
     }
+
+    /// <summary>A private tab's browser: InPrivate, in the shared in-memory private profile.</summary>
+    internal bool IsPrivate { get; }
 
     /// <summary>The control to place in the window. Hidden until <see cref="IsShown"/> is set.</summary>
     public WebView2 View { get; } = new() { Visibility = Visibility.Collapsed };
@@ -100,7 +107,7 @@ public sealed class WebView2Browser : IChromiumBrowser, IPageScriptHost
         {
             var environment = await engine.GetEnvironmentAsync();
             if (isClosed) return;
-            await View.EnsureCoreWebView2Async(environment);
+            await (IsPrivate ? View.EnsureCoreWebView2Async(environment, Features.Privacy.ChromiumPrivacy.PrivateControllerOptions(environment)) : View.EnsureCoreWebView2Async(environment)); // privacy: InPrivate
             if (isClosed) return;
 
             var core = View.CoreWebView2;
@@ -120,6 +127,11 @@ public sealed class WebView2Browser : IChromiumBrowser, IPageScriptHost
             };
             core.NavigationCompleted += (_, completed) =>
             {
+                // DocumentTitleChanged only fires when the title differs from the previous
+                // document's. Loading the page already shown (same address, reload) clears the
+                // tab's title in the model and then leaves it empty, so report it again here.
+                var title = core.DocumentTitle;
+                Raise(() => TitleChanged?.Invoke(title));
                 ReportLoadState(core, loading: false);
                 if (!completed.IsSuccess && completed.WebErrorStatus != CoreWebView2WebErrorStatus.OperationCanceled)
                 {
@@ -201,6 +213,7 @@ public sealed class WebView2Browser : IChromiumBrowser, IPageScriptHost
         engine.BrowserClosed(this);
         try
         {
+            if (View.CoreWebView2 is { } core) Features.Privacy.ChromiumPrivacy.Detach(core); // privacy
             View.Close();
         }
         catch (Exception error) when (error is COMException or InvalidOperationException)
@@ -293,6 +306,7 @@ public sealed class WebView2Browser : IChromiumBrowser, IPageScriptHost
             // The page's own document is never blocked. Its request is the one the latest
             // top-level navigation announced; any other document is a frame inside the page.
             if (context == CoreWebView2WebResourceContext.Document && DocumentKey(url) == navigationKey) return;
+            if (filter.EngineReady is { IsCompleted: false } ready) { _ = DecideWhenReadyAsync(request, environment, filter, ready, url, documentUrl, WebRequestType(context)); return; } // privacy: the engine is built on the first Chromium tab; its first requests wait for it
             if (!filter.ShouldBlock(url, documentUrl, WebRequestType(context))) return;
 
             request.Response = environment.CreateWebResourceResponse(null, BlockedStatus, "Blocked by Mosaic", "");
@@ -304,6 +318,39 @@ public sealed class WebView2Browser : IChromiumBrowser, IPageScriptHost
         }
         blockedCount++;
         Raise(() => BlockedCountChanged?.Invoke(blockedCount));
+    }
+
+    /// <summary>
+    /// privacy: holds a request (WebView2 deferral) until the blocker's engine, built on the first
+    /// Chromium tab, is in charge, then decides it as usual. At most 10 s; then it goes through.
+    /// </summary>
+    private async Task DecideWhenReadyAsync(CoreWebView2WebResourceRequestedEventArgs request, CoreWebView2Environment environment,
+        RequestFilter filter, Task ready, string url, string page, string type)
+    {
+        Windows.Foundation.Deferral? deferral = null;
+        try
+        {
+            deferral = request.GetDeferral();
+            await Task.WhenAny(ready, Task.Delay(TimeSpan.FromSeconds(10)));
+            if (isClosed || !filter.ShouldBlock(url, page, type)) return;
+            request.Response = environment.CreateWebResourceResponse(null, BlockedStatus, "Blocked by Mosaic", "");
+            blockedCount++;
+            Raise(() => BlockedCountChanged?.Invoke(blockedCount));
+        }
+        catch (COMException)
+        {
+            // The browser went away while the request waited.
+        }
+        finally
+        {
+            try
+            {
+                deferral?.Complete();
+            }
+            catch (COMException)
+            {
+            }
+        }
     }
 
     private void StartBlockedCountOver()
