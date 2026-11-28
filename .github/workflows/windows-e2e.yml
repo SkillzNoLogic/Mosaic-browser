@@ -32,7 +32,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # A dispatch for another app or other areas does not cancel a push run, and vice versa.
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ inputs.app_ref }}-${{ inputs.areas }}
   cancel-in-progress: true
 
 defaults:
