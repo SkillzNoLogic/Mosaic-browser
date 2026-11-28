@@ -176,6 +176,9 @@ public static class DownloadsAutomation
                 ["risk"] = record.Assessment.Risk?.ToString() ?? "",
                 ["acknowledged"] = record.WarningAcknowledged,
                 ["chromiumID"] = downloads.ChromiumLink(record.Id) is null ? -1 : 1,
+                ["chromiumState"] = downloads.ChromiumLink(record.Id) is { } link
+                    ? $"{link.State} {link.ReceivedBytes}/{link.TotalBytes} {link.InterruptReason}".Trim()
+                    : "",
                 ["geckoID"] = downloads.GeckoId(record.Id) ?? -1,
             });
         }

@@ -7,9 +7,9 @@ using Mosaic.Core.Browser;
 namespace Mosaic.Core.Tests.Downloads;
 
 /// <summary>
-/// Runs on Windows against a published Mosaic.exe: the one <c>MOSAIC_APP_EXE</c> names, or, on CI
-/// for the downloads branch (<c>GITHUB_REF_NAME=win2/downloads</c>) or with
-/// <c>MOSAIC_DOWNLOADS_E2E=1</c>, one this test publishes itself with <c>scripts\build.ps1</c>.
+/// Runs on Windows against a published Mosaic.exe: the one <c>MOSAIC_APP_EXE</c> names (CI's
+/// post-publish end-to-end step, x64 and ARM64), or with <c>MOSAIC_DOWNLOADS_E2E=1</c> one this
+/// test publishes itself with <c>scripts\build.ps1</c>.
 /// </summary>
 public sealed class DownloadsEndToEndFactAttribute : FactAttribute
 {
@@ -41,19 +41,23 @@ public sealed class DownloadsEndToEndTests : IDisposable
     public static string? NamedApp() =>
         Environment.GetEnvironmentVariable("MOSAIC_APP_EXE") is { Length: > 0 } named && File.Exists(named) ? Path.GetFullPath(named) : null;
 
-    public static bool MayPublish() =>
-        Environment.GetEnvironmentVariable("MOSAIC_DOWNLOADS_E2E") == "1" ||
-        Environment.GetEnvironmentVariable("GITHUB_REF_NAME") == "win2/downloads";
+    public static bool MayPublish() => Environment.GetEnvironmentVariable("MOSAIC_DOWNLOADS_E2E") == "1";
+
+    /// <summary>The repository's <c>windows</c> folder.</summary>
+    private static DirectoryInfo? WindowsFolder()
+    {
+        for (var folder = new DirectoryInfo(AppContext.BaseDirectory); folder is not null; folder = folder.Parent)
+        {
+            if (File.Exists(Path.Combine(folder.FullName, "scripts", "build.ps1"))) return folder;
+        }
+        return null;
+    }
 
     /// <summary>MOSAIC_APP_EXE, or the app published now into <c>windows\publish\win-x64</c>.</summary>
     private static async Task<string> AppAsync()
     {
         if (NamedApp() is { } named) return named;
-        DirectoryInfo? windows = null;
-        for (var folder = new DirectoryInfo(AppContext.BaseDirectory); folder is not null; folder = folder.Parent)
-        {
-            if (File.Exists(Path.Combine(folder.FullName, "scripts", "build.ps1"))) { windows = folder; break; }
-        }
+        var windows = WindowsFolder();
         Assert.NotNull(windows);
         var exe = Path.Combine(windows.FullName, "publish", "win-x64", "Mosaic.exe");
         var start = new ProcessStartInfo("powershell.exe")
@@ -142,6 +146,12 @@ public sealed class DownloadsEndToEndTests : IDisposable
         var start = new ProcessStartInfo(exe) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(exe)! };
         start.ArgumentList.Add(Automation.Flag);
         start.Environment["MOSAIC_DATA_DIR"] = Path.Combine(root, "data");
+        // The isolated data folder has no Gecko of its own: use the one bootstrap.ps1 installed.
+        var installed = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Mosaic", "Engines", "Firefox", "firefox.exe");
+        if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("MOSAIC_GECKO_EXE")) && File.Exists(installed))
+        {
+            start.Environment["MOSAIC_GECKO_EXE"] = installed;
+        }
         app = Process.Start(start)!;
         var clock = Stopwatch.StartNew();
         while (true)
@@ -164,6 +174,7 @@ public sealed class DownloadsEndToEndTests : IDisposable
     {
         server.Serve("files/report.pdf", ThrottledServer.Pattern(200_000), "application/pdf", "attachment; filename=\"report.pdf\"");
         server.Serve("files/big.bin", ThrottledServer.Pattern(3_000_000), disposition: "attachment; filename=\"big.bin\"", bytesPerSecond: 300_000);
+        server.Serve("files/tool.iso", ThrottledServer.Pattern(10_000), "application/octet-stream", "attachment; filename=\"tool.iso\"");
         server.Serve("files/setup.exe", ThrottledServer.Pattern(10_000), "application/x-msdownload", "attachment; filename=\"setup.exe\"");
         server.Serve("files/gecko.zip", ThrottledServer.Pattern(120_000), "application/zip");
         server.Serve("files/helper.txt", ThrottledServer.Pattern(5_000), "text/plain", "attachment; filename=\"helper.txt\"");
@@ -214,6 +225,14 @@ public sealed class DownloadsEndToEndTests : IDisposable
         state = await Until(d => d["activeCount"]!.GetValue<int>() == 0, "nothing running");
         Assert.Equal(0, state["downloadingTabs"]!.GetValue<int>());
         Assert.Null(state["taskbar"]);
+
+        // A disk image (which Windows mounts with a double-click): kept, but flagged until acknowledged.
+        await Ok("navigate", server.Url("files/tool.iso"));
+        state = await Until(d => State(d, "tool.iso") == "completed", "tool.iso to complete");
+        Assert.Equal("DiskImage", Item(state, "tool.iso")!["risk"]!.GetValue<string>());
+        Assert.StartsWith("This file is a disk image", Item(state, "tool.iso")!["warning"]!.GetValue<string>());
+        await Ok("downloadKeep", "tool.iso");
+        Assert.Equal("", Item(await Downloads(), "tool.iso")!["warning"]!.GetValue<string>());
 
         // A program: kept, but flagged until acknowledged.
         await Ok("navigate", server.Url("files/setup.exe"));
@@ -266,7 +285,11 @@ public sealed class DownloadsEndToEndTests : IDisposable
         await Ok("downloadsPopover", "true");
         Assert.True((await Downloads())["popoverShown"]!.GetValue<bool>());
         await Ok("downloadsPopover", "false");
-        var snapshots = Path.Combine(root, "shots", "downloads");
+        // Into the smoke job's uploaded folder when there is one, so the views can be looked at.
+        var shots = WindowsFolder() is { } windows && NamedApp() is not null
+            ? Path.Combine(windows.FullName, "artifacts", "smoke", "downloads", Environment.GetEnvironmentVariable("PROCESSOR_ARCHITECTURE") ?? "app")
+            : Path.Combine(root, "shots");
+        var snapshots = Path.Combine(shots, "downloads");
         await Ok("downloadsSnapshot", snapshots);
         foreach (var suffix in new[] { "popover", "page", "settings", "button" })
         {
@@ -278,6 +301,7 @@ public sealed class DownloadsEndToEndTests : IDisposable
         var history = JsonNode.Parse(File.ReadAllText(historyFile))!.AsObject();
         Assert.Equal(1, history["version"]!.GetValue<int>());
         Assert.True(history["downloads"]!.AsArray().Count >= 6);
+        await File.WriteAllTextAsync(Path.Combine(shots, "downloads-dump.json"), (await Downloads()).ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
 
         // Clearing keeps the files.
         await Ok("downloadsClear");

@@ -25,6 +25,9 @@ internal sealed class WebView2Downloads(DownloadManager manager, nint window) : 
 
     private readonly ConditionalWeakTable<CoreWebView2, object> attached = [];
     private readonly ConditionalWeakTable<WebView2Control, object> attachedControls = [];
+    /// <summary>Tabs named by the second of two handlers for one download (see <see cref="OnDownloadStarting"/>).</summary>
+    private readonly ConditionalWeakTable<CoreWebView2DownloadStartingEventArgs, object> tabHints = [];
+    private readonly Dictionary<string, Guid> tabHintsByUrl = [];
     private CoreWebView2Environment? environment;
     private CoreWebView2Profile? profile;
     private CoreWebView2Controller? helper;
@@ -46,6 +49,11 @@ internal sealed class WebView2Downloads(DownloadManager manager, nint window) : 
         environment ??= core.Environment;
         profile ??= core.Profile;
         UserAgent ??= core.Settings.UserAgent;
+        // Download checks stay on this PC, as in Gecko (the agent turns off its remote
+        // reputation check): no SmartScreen look-up of every file. Windows still checks a file
+        // when it is opened, because it carries the Mark of the Web.
+        try { core.Settings.IsReputationCheckingRequired = false; }
+        catch (Exception) { }
         // The tab and helper are captured here: WinRT may hand out a different wrapper object
         // for the same CoreWebView2 elsewhere, so they are never looked up by identity.
         core.DownloadStarting += (sender, args) => OnDownloadStarting(sender, args, tabId, isHelper);
@@ -71,14 +79,31 @@ internal sealed class WebView2Downloads(DownloadManager manager, nint window) : 
 
     private async void OnDownloadStarting(CoreWebView2 sender, CoreWebView2DownloadStartingEventArgs args, Guid? tabId, bool fromHelper)
     {
-        // Already taken by Mosaic: the same CoreWebView2 attached twice (once by its tab, once
-        // through DownloadsMounts.AttachChromium with another wrapper object).
-        if (args.Handled) return;
+        // The same CoreWebView2 can be attached twice: by winui (DownloadsMounts.AttachChromium,
+        // no tab known) and by its tab here. The first handler takes the download; a later one
+        // only leaves the tab behind for it.
+        if (args.Handled)
+        {
+            if (tabId is { } tab)
+            {
+                tabHints.AddOrUpdate(args, tab);
+                tabHintsByUrl[args.DownloadOperation.Uri] = tab;
+            }
+            return;
+        }
         // Mosaic shows downloads in its own list, never Edge's download flyout.
         args.Handled = true;
         var deferral = args.GetDeferral();
         try
         {
+            // Lets the other handlers of this event run first (they run during the raise).
+            await Task.Yield();
+            if (tabId is null)
+            {
+                if (tabHints.TryGetValue(args, out var hint)) tabId = (Guid)hint;
+                else if (tabHintsByUrl.TryGetValue(args.DownloadOperation.Uri, out var byUrl)) tabId = byUrl;
+            }
+            tabHintsByUrl.Remove(args.DownloadOperation.Uri);
             var operation = args.DownloadOperation;
             var download = new WebView2Download(operation);
             var suggested = DownloadFileName.FromContentDisposition(operation.ContentDisposition)
