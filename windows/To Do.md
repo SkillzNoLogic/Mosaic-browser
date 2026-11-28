@@ -106,9 +106,9 @@ so every WinUI page is **compiled only**, and `FeatureMounts.Startup` (which cal
 - [~] Native context menus; drag and drop of links, text and files; virtual desktops behave: `ContextMenus` (Fluent MenuFlyout, windowed, CoverPage), `DragDropSupport`, `VirtualDesktops` check on activation, `SystemAppearanceMonitor` (theme/accent/high contrast). Unit for the models; app side compiled only
 
 ## perf — performance (measured, not assumed)
-- [ ] Startup time and memory measured on CI, x64 and ARM64, with budgets that fail the build when exceeded
-- [ ] Startup path kept lean (lazy services, no blocking work on the UI thread); results in `windows/docs/performance.md`
-- [ ] Idle CPU and memory with N tabs measured; sleeping tabs reduce memory
+- [x] ~~Startup time and memory measured on CI, x64 and ARM64, with budgets that fail the build when exceeded~~ — `windows-perf.yml` on `windows-latest` and `windows-11-arm`: first-run / cold (file cache purged) / warm start, StartupTrace marks (`dump.performance`), first page in both engines, memory of the whole process tree; `windows/perf-budgets.json` checked by `scripts/perf/check-budgets.ps1` (fails the job). Observed: run 46151810004 (integrated win-next 1de0d50, both architectures green, budgets set from it)
+- [ ] Startup path kept lean (lazy services, no blocking work on the UI thread); results in `windows/docs/performance.md` — *measured and written up*; ReadyToRun adopted (warm first frame −40 % x64 / −34 % ARM64, run 46151810004 publish-settings job). Not crossed off: ~500 ms of UI-thread work in the start-up hooks before the first frame, the first Gecko page waiting ~3.7 s for the blocker, and quit crashing (0xC000027B) remain with winui/privacy/platform (performance.md, "Regressions and findings")
+- [ ] Idle CPU and memory with N tabs measured; sleeping tabs reduce memory — *measured* (run 46151810004): 10 tabs 757 / 570 MB (Gecko / Chromium, x64), sleeping 9 tabs saves 76 / 193 MB (x64) and 86 / 217 MB (ARM64). Not crossed off: idle CPU with a Gecko page is 35 % / 51 % of one core (Gecko polled every 200 ms; winui)
 
 ## qa — end-to-end checks
 - [ ] Scenario scripts for every area through the automation pipe, run on CI
