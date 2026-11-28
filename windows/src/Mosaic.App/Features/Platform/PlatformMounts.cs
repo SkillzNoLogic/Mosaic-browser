@@ -53,7 +53,9 @@ internal static class PlatformMounts
             // Hands a downloaded update to the helper, which finishes after Mosaic and its
             // engines' processes have exited.
             platform.Updater.InstallIfReady(model.Gecko.ProcessId is { } gecko ? [gecko] : []);
-            platform.Store.FlushAsync().Wait(TimeSpan.FromSeconds(1));
+            // Never waits on the UI thread: an unsaved change (rarely any; saves start as soon as
+            // something changes) is written on a foreground thread the runtime lets finish.
+            platform.Store.SaveBeforeExit();
         };
     }
 
