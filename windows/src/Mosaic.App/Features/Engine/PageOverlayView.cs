@@ -36,9 +36,9 @@ internal sealed class PageOverlayView : Grid
 
     private readonly BrowserModel model;
     private readonly PageFeatures pages;
-    private readonly Popup leading = NewPopup();
-    private readonly Popup trailing = NewPopup();
-    private readonly Popup centre = NewPopup();
+    private readonly Slot leading = new();
+    private readonly Slot trailing = new();
+    private readonly Slot centre = new();
     private readonly StackPanel trailingStack = new() { Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right };
     private Border? findCard;
     private PermissionPrompt? shownPrompt;
@@ -56,10 +56,12 @@ internal sealed class PageOverlayView : Grid
         // Empty: clicks go to whatever is underneath; the cards are in the popups.
         Background = null;
         IsTabStop = false;
-        Children.Add(leading);
-        Children.Add(trailing);
-        Children.Add(centre);
-        trailing.Child = trailingStack;
+        foreach (var slot in new[] { leading, trailing, centre })
+        {
+            Children.Add(slot.Inside);
+            Children.Add(slot.Windowed);
+        }
+        trailing.Content = trailingStack;
 
         pages.PropertyChanged += PagesChanged;
         pages.FindFocusRequested += FocusFindField;
@@ -83,7 +85,9 @@ internal sealed class PageOverlayView : Grid
             shownPrompt = null;
             shownDialog = null;
             rebuildPrompt = true;
-            leading.IsOpen = trailing.IsOpen = centre.IsOpen = false;
+            leading.Show(false, false);
+            trailing.Show(false, false);
+            centre.Show(false, false);
             FeatureMounts.CoverPage(CoverId, false);
         };
     }
@@ -94,16 +98,16 @@ internal sealed class PageOverlayView : Grid
     /// <summary>What the cards look like right now, for <c>dump</c> ("pageOverlay").</summary>
     public JsonObject AutomationState()
     {
-        JsonObject Describe(Popup popup, string card)
+        JsonObject Describe(Slot slot, string card)
         {
-            var size = popup.Child is FrameworkElement child ? child.DesiredSize : default;
+            var size = slot.Content is FrameworkElement child ? child.DesiredSize : default;
             return new()
             {
-                ["card"] = popup.IsOpen ? card : "",
-                ["open"] = popup.IsOpen,
-                ["windowed"] = !popup.ShouldConstrainToRootBounds,
-                ["x"] = Math.Round(popup.HorizontalOffset),
-                ["y"] = Math.Round(popup.VerticalOffset),
+                ["card"] = slot.IsOpen ? card : "",
+                ["open"] = slot.IsOpen,
+                ["windowed"] = slot.Windowed.IsOpen,
+                ["x"] = Math.Round(slot.X),
+                ["y"] = Math.Round(slot.Y),
                 ["width"] = Math.Round(size.Width),
                 ["height"] = Math.Round(size.Height),
             };
@@ -120,15 +124,81 @@ internal sealed class PageOverlayView : Grid
         };
     }
 
-    private static Popup NewPopup() => new()
+    /// <summary>
+    /// One card position, with two popups: one inside Mosaic's window and one windowed (above
+    /// Gecko's child window). A popup's mode cannot change once it has been opened, so the card
+    /// moves between the two.
+    /// </summary>
+    private sealed class Slot
     {
-        ShouldConstrainToRootBounds = false,
-        IsLightDismissEnabled = false,
-    };
+        private UIElement? content;
+
+        public Popup Inside { get; } = new() { ShouldConstrainToRootBounds = true, IsLightDismissEnabled = false };
+        public Popup Windowed { get; } = new() { ShouldConstrainToRootBounds = false, IsLightDismissEnabled = false };
+        public double X { get; private set; }
+        public double Y { get; private set; }
+        public bool IsOpen => Inside.IsOpen || Windowed.IsOpen;
+
+        public UIElement? Content
+        {
+            get => content;
+            set
+            {
+                if (ReferenceEquals(content, value)) return;
+                content = value;
+                if (Inside.IsOpen) Inside.Child = value;
+                else if (Windowed.IsOpen) Windowed.Child = value;
+            }
+        }
+
+        public void Show(bool open, bool windowed)
+        {
+            var target = windowed ? Windowed : Inside;
+            var other = windowed ? Inside : Windowed;
+            if (!open || content is null)
+            {
+                Inside.IsOpen = Windowed.IsOpen = false;
+                return;
+            }
+            if (other.IsOpen) other.IsOpen = false;
+            if (!ReferenceEquals(other.Child, null)) other.Child = null;
+            if (!ReferenceEquals(target.Child, content)) target.Child = content;
+            target.HorizontalOffset = X;
+            target.VerticalOffset = Y;
+            if (!target.IsOpen) target.IsOpen = true;
+        }
+
+        public void MoveTo(double x, double y)
+        {
+            // Only real moves: this also runs on LayoutUpdated.
+            if (Math.Abs(X - x) < 0.5 && Math.Abs(Y - y) < 0.5) return;
+            X = x;
+            Y = y;
+            foreach (var popup in new[] { Inside, Windowed })
+            {
+                popup.HorizontalOffset = x;
+                popup.VerticalOffset = y;
+            }
+        }
+    }
+
 
     private void PagesChanged(object? sender, PropertyChangedEventArgs change)
     {
-        switch (change.PropertyName)
+        // The view must never break the model's change (the property setter raised this).
+        try
+        {
+            Update(change.PropertyName);
+        }
+        catch (Exception error)
+        {
+            global::System.Diagnostics.Trace.TraceError($"[Engine] Page overlays: {error}");
+        }
+    }
+
+    private void Update(string? property)
+    {
+        switch (property)
         {
             case nameof(PageFeatures.CurrentPrompt):
                 rebuildPrompt = true;
@@ -162,25 +232,13 @@ internal sealed class PageOverlayView : Grid
     /// window that WinUI content cannot draw over). Otherwise the popup stays inside Mosaic's
     /// window, over Chromium pages and Mosaic's own views, where window captures include it.
     /// </summary>
-    private void Show(Popup popup, bool open)
-    {
-        var windowed = model.ShowsGeckoPage && !FeatureMounts.IsPageCovered;
-        if (!open)
-        {
-            popup.IsOpen = false;
-            return;
-        }
-        if (popup.IsOpen && popup.ShouldConstrainToRootBounds == !windowed) return;
-        popup.IsOpen = false;
-        popup.ShouldConstrainToRootBounds = !windowed;
-        popup.IsOpen = true;
-    }
+    private void Show(Slot slot, bool open) => slot.Show(open, windowed: model.ShowsGeckoPage && !FeatureMounts.IsPageCovered);
 
     private void Reopen()
     {
         if (!loaded) return;
-        Show(leading, leading.Child is not null);
-        Show(centre, centre.Child is not null);
+        Show(leading, leading.Content is not null);
+        Show(centre, centre.Content is not null);
         Show(trailing, trailingStack.Children.Count > 0);
         Place();
     }
@@ -200,13 +258,13 @@ internal sealed class PageOverlayView : Grid
         if (rebuildPrompt || !ReferenceEquals(shownPrompt, pages.CurrentPrompt))
         {
             shownPrompt = pages.CurrentPrompt;
-            leading.Child = shownPrompt is { } prompt ? PromptCard(prompt) : null;
+            leading.Content = shownPrompt is { } prompt ? PromptCard(prompt) : null;
         }
         rebuildPrompt = false;
         if (!ReferenceEquals(shownDialog, pages.CurrentDialog))
         {
             shownDialog = pages.CurrentDialog;
-            centre.Child = shownDialog is { } dialog ? DialogCard(dialog) : null;
+            centre.Content = shownDialog is { } dialog ? DialogCard(dialog) : null;
         }
 
         // The find card is kept while the bar is open, so typing in it is never interrupted.
@@ -233,8 +291,8 @@ internal sealed class PageOverlayView : Grid
         }
 
         UpdateCover();
-        Show(leading, leading.Child is not null);
-        Show(centre, centre.Child is not null);
+        Show(leading, leading.Content is not null);
+        Show(centre, centre.Content is not null);
         Show(trailing, trailingStack.Children.Count > 0);
         Place();
     }
@@ -247,19 +305,17 @@ internal sealed class PageOverlayView : Grid
     private void Place()
     {
         var (left, top, width) = PageArea();
-        foreach (var popup in new[] { leading, trailing, centre })
+        foreach (var slot in new[] { leading, trailing, centre })
         {
-            if (popup.Child is not FrameworkElement child) continue;
+            if (slot.Content is not FrameworkElement child) continue;
             if (child.RequestedTheme != ActualTheme) child.RequestedTheme = ActualTheme;
             child.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
             var cardWidth = child.DesiredSize.Width;
             var y = top + Gap;
-            var x = left + (popup == leading ? Gap
-                : popup == trailing ? Math.Max(Gap, width - cardWidth - Gap)
+            var x = left + (slot == leading ? Gap
+                : slot == trailing ? Math.Max(Gap, width - cardWidth - Gap)
                 : Math.Max(Gap, (width - cardWidth) / 2));
-            // Only real moves: this also runs on LayoutUpdated.
-            if (Math.Abs(popup.VerticalOffset - y) > 0.5) popup.VerticalOffset = y;
-            if (Math.Abs(popup.HorizontalOffset - x) > 0.5) popup.HorizontalOffset = x;
+            slot.MoveTo(x, y);
         }
     }
 
