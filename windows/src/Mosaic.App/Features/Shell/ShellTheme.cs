@@ -3,6 +3,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Media;
 using Mosaic.Core.Browser;
 using Mosaic.Core.Shell;
+using Mosaic.Core.WindowsIntegration;
 using Windows.UI;
 using Windows.UI.ViewManagement;
 
@@ -74,9 +75,17 @@ public sealed class ShellTheme
 
     public ShellTheme()
     {
-        ui.ColorValuesChanged += (_, _) => SystemSettingsChanged?.Invoke();
-        ui.AdvancedEffectsEnabledChanged += (_, _) => SystemSettingsChanged?.Invoke();
-        accessibility.HighContrastChanged += (_, _) => SystemSettingsChanged?.Invoke();
+        // The system area's monitor (UISettings / AccessibilitySettings, on the UI thread). Its
+        // events work in an unpackaged app, where AccessibilitySettings.HighContrastChanged
+        // cannot be subscribed to directly ("Element not found").
+        try
+        {
+            SystemAppearanceMonitor.Changed += _ => SystemSettingsChanged?.Invoke();
+        }
+        catch
+        {
+            // Without change notifications the theme still reads the settings on every rebuild.
+        }
     }
 
     /// <summary>Windows's "Transparency effects" setting.</summary>
@@ -84,7 +93,7 @@ public sealed class ShellTheme
     {
         get
         {
-            try { return ui.AdvancedEffectsEnabled; } catch { return true; }
+            try { return SystemAppearanceMonitor.Current.TransparencyEnabled && ui.AdvancedEffectsEnabled; } catch { return true; }
         }
     }
 
@@ -93,7 +102,7 @@ public sealed class ShellTheme
     {
         get
         {
-            try { return ui.AnimationsEnabled; } catch { return true; }
+            try { return ui.AnimationsEnabled; } catch { return SystemAppearanceMonitor.Current.AnimationsEnabled; }
         }
     }
 
@@ -101,7 +110,7 @@ public sealed class ShellTheme
     {
         get
         {
-            try { return accessibility.HighContrast; } catch { return false; }
+            try { return accessibility.HighContrast; } catch { return SystemAppearanceMonitor.Current.HighContrast; }
         }
     }
 

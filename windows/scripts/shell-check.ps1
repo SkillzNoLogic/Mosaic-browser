@@ -129,7 +129,7 @@ try {
         if ((Get-MosaicProperty $shell 'pagePlaceholder') -ne $false) { throw 'The shell has no page area from the window.' }
         if ((Get-MosaicProperty $s 'mosaic') -ne 'zenArc') { throw "Default Mosaic is $(Get-MosaicProperty $s 'mosaic')." }
         Write-Host "    backdrop $(Get-MosaicProperty $shell 'backdrop'), theme $(Get-MosaicProperty $shell 'theme'), placeholders: $((Get-MosaicProperty $shell 'placeholders') -join ', ')"
-        $unnamed = @(Get-MosaicProperty $shell 'unnamedControls')
+        $unnamed = @(Get-MosaicProperty $shell 'unnamedControls' | Where-Object { $_ })
         if ($unnamed.Count -gt 0) { throw "Controls without an accessible name: $($unnamed -join ', ')" }
     }
 
@@ -171,13 +171,13 @@ try {
             $rect = Get-MosaicProperty $shell 'pageRect'
             $rects[$scene.Name] = "$(Get-MosaicProperty $rect 'x'),$(Get-MosaicProperty $rect 'y') $(Get-MosaicProperty $rect 'width')x$(Get-MosaicProperty $rect 'height')"
             Write-Host "    parts $((Get-MosaicProperty $shell 'parts') -join ','); page $($rects[$scene.Name]); backdrop $(Get-MosaicProperty $shell 'backdrop'); $([int]$elapsed) ms incl. polling"
-            $unnamed = @(Get-MosaicProperty $shell 'unnamedControls')
+            $unnamed = @(Get-MosaicProperty $shell 'unnamedControls' | Where-Object { $_ })
             if ($unnamed.Count -gt 0) { throw "Controls without an accessible name: $($unnamed -join ', ')" }
             Shot "mosaic-$($scene.Name)"
         }
     }
     Check 'The page area moved with the layout' {
-        if (($rects.Values | Select-Object -Unique).Count -lt 3) { throw "Page rectangles barely changed: $($rects.Values -join ' | ')" }
+        if (@($rects.Values | Select-Object -Unique).Count -lt 3) { throw "Page rectangles barely changed: $($rects.Values -join ' | ')" }
     }
 
     foreach ($id in @('mosaics', 'general', 'accessibility', 'privacy')) {
@@ -186,7 +186,7 @@ try {
             $s = Wait-For "shell-settings-$id" "Settings at $id" {
                 param($s) (Get-MosaicProperty $s 'settingsCategory') -eq $id -and (@(Get-MosaicProperty (Shell $s) 'pageCovers') -contains 'shell.settings')
             }
-            $unnamed = @(Get-MosaicProperty (Shell $s) 'unnamedControls')
+            $unnamed = @(Get-MosaicProperty (Shell $s) 'unnamedControls' | Where-Object { $_ })
             if ($unnamed.Count -gt 0) { throw "Controls without an accessible name: $($unnamed -join ', ')" }
             Shot "settings-$id"
         }

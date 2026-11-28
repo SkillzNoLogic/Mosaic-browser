@@ -23,10 +23,32 @@ internal static class ShellMounts
         FeatureMounts.SettingsPages[SettingsCategory.Mosaics] = _ => new MosaicsSettingsPage(Require());
         FeatureMounts.SettingsPages[SettingsCategory.General] = _ => new GeneralSettingsPage(Require());
         FeatureMounts.SettingsPages[SettingsCategory.Accessibility] = _ => new AccessibilitySettingsPage(Require());
+        WireHooks();
+        // Again once every area's initialiser has run (one may reset its own default).
+        FeatureMounts.Startup.Add(("shell", (_, _) => WireHooks()));
         ShellAutomation.Register();
         ShellAutomation.UiState = UiState;
         AutomationRegistry.Register(HandleAsync);
     }
+
+    /// <summary>
+    /// The shell's side of other areas' hooks: opening a Settings page inside the window (one way
+    /// for everyone: <c>BrowserModel.ShowSettings(category)</c>), the canvas's layout store, and
+    /// the Mosaics page for the canvas.
+    /// </summary>
+    private static void WireHooks()
+    {
+        Mosaic.Core.Productivity.ProductivityIntegration.OpenSettings = (model, category) => model.ShowSettings(category);
+        Passwords.PasswordsMounts.OpenSettings = model => model.ShowSettings(SettingsCategory.Passwords);
+        Library.LibraryMounts.OpenSearchSettings = model => model.ShowSettings(SettingsCategory.Search);
+        Mosaic.Core.Canvas.CanvasServices.HostFactory = model => new ShellCanvasHost(model.Mosaics);
+        ShellLibraryBridge.Wire();
+        Mosaic.Core.Canvas.CanvasServices.ShowMosaicsSettings = model => model.ShowSettings(SettingsCategory.Mosaics);
+        // Workspace backgrounds are keyed like macOS's (the workspace UUID, upper case).
+        Mosaic.Core.Canvas.CanvasServices.Workspace ??= model => (WorkspaceKey(model), model.SelectedWorkspace.Name);
+    }
+
+    internal static string WorkspaceKey(BrowserModel model) => model.SelectedWorkspaceId.ToString().ToUpperInvariant();
 
     private static ShellRoot Require() => Current ?? throw new InvalidOperationException("The shell is not showing.");
 

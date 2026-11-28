@@ -46,6 +46,7 @@ public sealed class ShellRoot : Grid
     private readonly Border glow = new() { IsHitTestVisible = false };
     private readonly Border settingsHost = new() { Visibility = Visibility.Collapsed };
     private readonly Border internalHost = new() { Visibility = Visibility.Collapsed };
+    private readonly Border startHost = new() { Visibility = Visibility.Collapsed };
     private readonly Grid overlaysHost = new();
     private readonly Border noticeHost = new() { Visibility = Visibility.Collapsed };
     private readonly TextBlock noticeText = new() { TextWrapping = TextWrapping.Wrap, MaxWidth = 520 };
@@ -115,6 +116,7 @@ public sealed class ShellRoot : Grid
         AutomationProperties.SetName(pageHost, "Page");
         AutomationProperties.SetLandmarkType(pageHost, AutomationLandmarkType.Main);
         Place(pageHost, 2, MainColumn);
+        Place(startHost, 2, MainColumn);
         Place(settingsHost, 2, MainColumn);
         Place(internalHost, 2, MainColumn);
         Place(overlaysHost, 2, MainColumn);
@@ -133,6 +135,14 @@ public sealed class ShellRoot : Grid
         Model.PropertyChanged += OnModelChanged;
         Model.AddressFocusRequested += FocusAddressField;
         Model.Tabs.CollectionChanged += (_, _) => titleBar.Schedule();
+        var workspace = Model.SelectedWorkspaceId;
+        Model.TabOrganizationChanged += () =>
+        {
+            // Another workspace may have its own background.
+            if (Model.SelectedWorkspaceId == workspace) return;
+            workspace = Model.SelectedWorkspaceId;
+            ScheduleRebuild();
+        };
         Theme.SystemSettingsChanged += () => DispatcherQueue.TryEnqueue(ScheduleRebuild);
         ActualThemeChanged += (_, _) => ScheduleRebuild();
         Loaded += (_, _) =>
@@ -303,7 +313,7 @@ public sealed class ShellRoot : Grid
         var top = plan.HasRowAbovePage || layout.BookmarksBar ? (inset > 0 ? Math.Max(2, inset / 2) : 0) : inset;
         var margin = new Thickness(inset, top, inset, inset);
         var radius = new CornerRadius(layout.Appearance.ContentCornerRadius);
-        foreach (var host in new[] { pageHost, settingsHost, internalHost, glow })
+        foreach (var host in new[] { pageHost, settingsHost, internalHost, startHost, glow })
         {
             host.Margin = margin;
             host.CornerRadius = radius;
@@ -315,6 +325,7 @@ public sealed class ShellRoot : Grid
         pageHost.Background = Theme.PageBackground;
         settingsHost.Background = Theme.PageBackground;
         internalHost.Background = Theme.PageBackground;
+        startHost.Background = NewTabBackground(layout);
 
         BuildPeek(plan);
         titleBar.Attach(captionRow, plan.CaptionRowHeight, Theme);
@@ -354,7 +365,8 @@ public sealed class ShellRoot : Grid
 
     private void ApplyBackground(MosaicLayout layout)
     {
-        var spec = layout.Appearance.Background;
+        // The selected workspace may have its own background (Gradient Studio).
+        var spec = layout.Appearance.BackgroundForWorkspace(ShellMounts.WorkspaceKey(Model));
         backgroundLayer.Child = null;
         if (Theme.HighContrast || spec.Kind == BackgroundKind.System)
         {
@@ -602,6 +614,7 @@ public sealed class ShellRoot : Grid
             case nameof(BrowserModel.SelectedTab):
             case nameof(BrowserModel.AddressText):
             case nameof(BrowserModel.Content):
+            case nameof(BrowserModel.ShowsStartPage):
             case null:
                 UpdateOverlays();
                 break;
@@ -631,6 +644,7 @@ public sealed class ShellRoot : Grid
     /// <summary>Shows Settings or Mosaic's own page over the page area (and hides the Gecko page while they show).</summary>
     public void UpdateOverlays()
     {
+        UpdateStartPage();
         if (Model.SettingsPage is { } category)
         {
             settingsView ??= new SettingsView(this);
@@ -673,6 +687,53 @@ public sealed class ShellRoot : Grid
             internalHost.Child = null;
             internalHost.Visibility = Visibility.Collapsed;
             FeatureMounts.CoverPage("shell.internalPage", false);
+        }
+    }
+
+    /// <summary>
+    /// The New Tab page: the productivity area's Speed Dial (component "speedDial") on the
+    /// Mosaic's New Tab background, over the window's own start page. Without Speed Dial the
+    /// window's start page shows.
+    /// </summary>
+    private void UpdateStartPage()
+    {
+        var show = Model.ShowsStartPage && Model.SettingsPage is null && FeatureMounts.Components.ContainsKey("speedDial");
+        if (show && startHost.Child is null)
+        {
+            try
+            {
+                startHost.Child = FeatureMounts.Components["speedDial"](Model);
+            }
+            catch
+            {
+                show = false;
+            }
+        }
+        startHost.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private Brush NewTabBackground(MosaicLayout layout)
+    {
+        var a = layout.Appearance;
+        if (Theme.HighContrast) return Theme.PageBackground;
+        switch (a.NewTabBackground.Mode)
+        {
+            case NewTabBackgroundMode.Window when a.Background.Kind != BackgroundKind.System:
+                return ShellBackgrounds.Renderer?.Invoke(a.Background, IsDark) ?? ShellBackgrounds.Fill(a.Background, IsDark, false) ?? Theme.PageBackground;
+            case NewTabBackgroundMode.Custom:
+                return ShellBackgrounds.Renderer?.Invoke(a.NewTabBackground.Custom, IsDark) ?? ShellBackgrounds.Fill(a.NewTabBackground.Custom, IsDark, false) ?? Theme.PageBackground;
+            default:
+                // The page colour with a whisper of the accent.
+                return new LinearGradientBrush
+                {
+                    StartPoint = new Point(0, 0),
+                    EndPoint = new Point(0, 1),
+                    GradientStops =
+                    {
+                        new Microsoft.UI.Xaml.Media.GradientStop { Color = ShellTheme.Mix(Theme.PageBackground.Color, Theme.AccentColor, IsDark ? 0.10 : 0.06), Offset = 0 },
+                        new Microsoft.UI.Xaml.Media.GradientStop { Color = Theme.PageBackground.Color, Offset = 0.6 },
+                    },
+                };
         }
     }
 
@@ -749,6 +810,9 @@ public sealed class ShellRoot : Grid
     }
 
     internal void RegisterMenuButton(Button button) => menuButton = button;
+
+    /// <summary>The title row's controls moved (tabs added or resized): recompute its clickable regions.</summary>
+    internal void TitleBarChanged() => titleBar.Schedule();
 
     internal void RegisterAddressField(AddressField field) => addressFields.Add(new WeakReference<AddressField>(field));
 
