@@ -126,4 +126,54 @@ public sealed class ContentBlockerPrivacyTests
         Assert.Equal("https://ads.example/x.js", request.Url);
         Assert.Equal("", request.Filter); // the stand-in engine cannot name filters
     });
+
+    // ---- Start-up cost (perf) ----
+
+    [Fact]
+    public void AGeckoOnlySessionNeverBuildsTheV8Engine() => TestLoop.Run(async () =>
+    {
+        using var fixture = new BrowserFixture(f =>
+        {
+            f.ShipBlocker();
+            f.Gecko.Handlers["configureBlocker"] = _ => new JsonObject { ["filters"] = 4242, ["version"] = "1.2.3" };
+        });
+        var blocker = fixture.Model.Blocker;
+        await blocker.Starting;
+        Assert.True(Directory.GetFiles(fixture.BlockerLists).Length > 0); // installed off the UI thread
+        Assert.Equal(BlockerStatus.Loading, blocker.Status);
+
+        fixture.OpenGeckoTab("https://example.com/");
+        await blocker.GeckoConfiguring;
+        Assert.Null(blocker.Filter.Engine);
+        Assert.Equal(BlockerStatus.Ready, blocker.Status);
+        Assert.Equal(4242, blocker.FilterCount);
+        Assert.Equal("1.2.3", blocker.EngineVersion);
+        Assert.Equal(["beginBlocker", "configureBlocker"],
+            fixture.Gecko.Calls.Select(call => call.Method).Where(method => method.Contains("locker", StringComparison.Ordinal)));
+    });
+
+    [Fact]
+    public void TheFirstChromiumTabBuildsTheV8Engine() => TestLoop.Run(async () =>
+    {
+        using var fixture = new BrowserFixture(f => f.ShipBlocker());
+        var blocker = fixture.Model.Blocker;
+        await blocker.Starting;
+        Assert.Null(blocker.Filter.Engine);
+        fixture.OpenChromiumTab("https://example.com/");
+        await blocker.CurrentBuild;
+        Assert.NotNull(blocker.Filter.Engine);
+        Assert.Equal(BlockerStatus.Ready, blocker.Status);
+        Assert.True(blocker.Filter.ShouldBlock("https://ads.example/x.js", "https://site.example/", "script"));
+    });
+
+    [Fact]
+    public void ValidatingFiltersBuildsTheEngineOnDemand() => TestLoop.Run(async () =>
+    {
+        using var fixture = new BrowserFixture(f => f.ShipBlocker());
+        var blocker = fixture.Model.Blocker;
+        await blocker.Starting;
+        Assert.Null(blocker.Filter.Engine);
+        await blocker.EnsureEngineAsync();
+        Assert.NotNull(blocker.Filter.Engine);
+    });
 }

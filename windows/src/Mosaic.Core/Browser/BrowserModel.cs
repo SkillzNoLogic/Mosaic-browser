@@ -158,7 +158,7 @@ public sealed partial class BrowserModel : ObservableObject
         gecko.OnStarted = async () =>
         {
             // The blocker first, so the very first page is already filtered.
-            await Blocker.ConfigureGeckoAsync();
+            await Blocker.BeginGeckoAsync(); // privacy: the first page loads while Gecko compiles the lists (its requests wait)
             await extensions.LoadAllIntoGeckoAsync();
         };
         // "Add to Mosaic" turns into "Reinstall" once the listing's extension is installed.

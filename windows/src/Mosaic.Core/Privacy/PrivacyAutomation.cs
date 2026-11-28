@@ -64,6 +64,7 @@ public static class PrivacyAutomation
 
             case "privacy.validate":
             {
+                await blocker.EnsureEngineAsync();
                 var checks = blocker.Validate(value.Replace("\\n", "\n", StringComparison.Ordinal));
                 return Reply(new JsonArray([.. checks.Select(check => (JsonNode)new JsonObject
                 {

@@ -75,10 +75,14 @@ public sealed partial class BrowserModel
     /// The browser for a Chromium tab: a private one for a private tab. The model's
     /// <see cref="Load"/> creates Chromium browsers through this.
     /// </summary>
-    internal IChromiumBrowser CreateChromiumBrowser(BrowserTab tab, string url) =>
-        tab.IsPrivate && chromium is IPrivateChromiumEngine privateEngine
+    internal IChromiumBrowser CreateChromiumBrowser(BrowserTab tab, string url)
+    {
+        // The V8 blocker engine is built for the first Chromium tab, not at start-up (perf).
+        Blocker.EnsureEngine();
+        return tab.IsPrivate && chromium is IPrivateChromiumEngine privateEngine
             ? privateEngine.CreatePrivateBrowser(url)
             : chromium.CreateBrowser(url);
+    }
 
     /// <summary>
     /// Whether moving the selected tab to <paramref name="kind"/> must be refused: a private tab
@@ -110,6 +114,8 @@ public sealed partial class BrowserModel
     {
         ConnectPrivacyHooks();
         Blocker.StartPrivacy();
+        // Chromium is the engine new tabs open in: have its blocker engine ready for the first one.
+        if (Engine == EngineKind.Chromium) Blocker.EnsureEngine();
         Privacy.Start(chromiumPrivacy, () => Tabs.Where(tab => !tab.IsPrivate).Select(tab => tab.Url).ToList());
     }
 

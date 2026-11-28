@@ -181,8 +181,34 @@ public sealed partial class ContentBlocker : ObservableObject // privacy: Conten
         ? $"Lists updated {RelativeTime(date, time.GetUtcNow())}"
         : "Filter lists not downloaded yet";
 
-    /// <summary>The latest engine build; tests wait on it.</summary>
-    internal Task Building { get; private set; } = Task.CompletedTask;
+    private Task building = Task.CompletedTask;
+
+    /// <summary>
+    /// The engine for Chromium tabs, built when first needed (see <see cref="EnsureEngine"/>):
+    /// asking for it asks for the engine, and the task completes once the latest build has.
+    /// Tests and the privacy automation wait on it.
+    /// </summary>
+    internal Task Building
+    {
+        get
+        {
+            EnsureEngine();
+            return WhenBuiltAsync();
+        }
+    }
+
+    private async Task WhenBuiltAsync()
+    {
+        await Starting;
+        await building;
+    }
+
+    /// <summary>Installing the shipped lists (on the thread pool) and what follows; completes once the lists are on disk.</summary>
+    internal Task Starting { get; private set; } = Task.CompletedTask;
+
+    /// <summary>Whether the V8 engine is wanted (a Chromium tab, filter validation); until then only Gecko's engine runs.</summary>
+    private bool engineWanted;
+    private bool listsInstalled;
 
     /// <summary>The pending background refresh of stale lists, if one was scheduled; tests wait on it.</summary>
     internal Task Refreshing { get; private set; } = Task.CompletedTask;
@@ -197,25 +223,53 @@ public sealed partial class ContentBlocker : ObservableObject // privacy: Conten
     /// </summary>
     public void Start()
     {
+        // privacy (perf): nothing slow here. The lists are installed on the thread pool, and the
+        // V8 engine for Chromium tabs is built only once something needs it (EnsureEngine); a
+        // Gecko-only session never builds it.
         if (!File.Exists(BundlePath))
         {
             Status = BlockerStatus.Unavailable;
             return;
         }
+        Starting = StartAsync();
+    }
+
+    private async Task StartAsync()
+    {
+        var bundled = Path.Combine(options.ResourcesDirectory, "lists");
+        DateTimeOffset? date;
         try
         {
-            store.Seed(Path.Combine(options.ResourcesDirectory, "lists"));
+            date = await Task.Run(() =>
+            {
+                store.Seed(bundled);
+                return store.OldestModification();
+            });
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
             Fail($"The filter lists could not be installed: {error.Message}");
             return;
         }
-        ListsDate = store.OldestModification();
-        RebuildEngine();
+        if (isShutDown) return;
+        listsInstalled = true;
+        ListsDate = date;
+        if (engineWanted) RebuildEngine();
 
         // Refresh stale lists once the browser has settled.
-        if (listsDate is not { } date || time.GetUtcNow() - date > RefreshInterval) Refreshing = RefreshLaterAsync();
+        if (listsDate is not { } stale || time.GetUtcNow() - stale > RefreshInterval) Refreshing = RefreshLaterAsync();
+    }
+
+    /// <summary>
+    /// Builds the V8 engine Chromium tabs (and filter validation, and the Chromium dashboard)
+    /// use, if it has not been asked for yet. Call when a Chromium tab is created. Cheap after
+    /// the first call; the build itself runs on the thread pool.
+    /// </summary>
+    public void EnsureEngine()
+    {
+        if (engineWanted || status == BlockerStatus.Unavailable || isShutDown) return;
+        engineWanted = true;
+        if (listsInstalled) RebuildEngine();
     }
 
     private async Task RefreshLaterAsync()
@@ -230,9 +284,10 @@ public sealed partial class ContentBlocker : ObservableObject // privacy: Conten
     /// </summary>
     private void RebuildEngine()
     {
+        if (!engineWanted) return;
         var generation = ++buildGeneration;
         if (status != BlockerStatus.Ready) Status = BlockerStatus.Loading;
-        Building = BuildAsync(generation);
+        building = BuildAsync(generation);
     }
 
     private async Task BuildAsync(int generation)
@@ -281,11 +336,21 @@ public sealed partial class ContentBlocker : ObservableObject // privacy: Conten
     public async Task ConfigureGeckoAsync()
     {
         if (status == BlockerStatus.Unavailable || gecko.Status != GeckoStatus.Running) return;
+        await Starting; // the lists must be on disk
+        if (status == BlockerStatus.Unavailable || gecko.Status != GeckoStatus.Running || isShutDown) return;
         try
         {
-            await gecko.CallAsync(
+            var result = await gecko.CallAsync(
                 "configureBlocker", BundlePath, store.SuffixListPath, JsonList(store.AvailableListPaths()),
                 settings.IsEnabled, JsonList(settings.Allowlist.Order(StringComparer.Ordinal)));
+            // Without the V8 engine (a Gecko-only session), Gecko's engine is the blocker's state.
+            if (!engineWanted && status is BlockerStatus.Loading or BlockerStatus.Ready && result is JsonObject loaded
+                && loaded["filters"] is JsonValue filters && filters.TryGetValue(out int count))
+            {
+                FilterCount = count;
+                EngineVersion = loaded["version"] is JsonValue version && version.TryGetValue(out string? text) ? text : engineVersion;
+                Status = BlockerStatus.Ready;
+            }
         }
         catch (Exception error)
         {
