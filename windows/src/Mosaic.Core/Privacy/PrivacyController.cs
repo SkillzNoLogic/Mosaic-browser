@@ -399,6 +399,10 @@ public sealed class PrivacyController : ObservableObject
     /// <summary>The model's own lists to clear besides the shared registry's services; set by the model, emptied by tests.</summary>
     internal Func<IEnumerable<IBrowsingDataClearing>> ModelClearers { get; set; } = () => [];
 
+    /// <summary>Kinds Mosaic's own services hold (the shared registry's and this window's lists), for the dialog's notes.</summary>
+    public IReadOnlySet<BrowsingDataKind> CoveredKinds =>
+        BrowsingDataRegistry.Shared.CoveredKinds.Concat(ModelClearers().SelectMany(clearer => clearer.ClearableBrowsingData)).ToHashSet();
+
     /// <summary>Whether a Gecko clear is waiting for Gecko's next start.</summary>
     public bool HasPendingGeckoClear => pendingGeckoClear is not null;
 

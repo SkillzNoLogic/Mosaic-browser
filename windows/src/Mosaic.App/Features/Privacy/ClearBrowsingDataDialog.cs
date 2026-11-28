@@ -90,7 +90,7 @@ internal sealed class ClearBrowsingDataDialog : ContentDialog
 
     private string Note(BrowsingDataKind kind)
     {
-        var registered = BrowsingDataRegistry.Shared.CoveredKinds.Contains(kind);
+        var registered = privacy.CoveredKinds.Contains(kind);
         return kind switch
         {
             BrowsingDataKind.History => registered

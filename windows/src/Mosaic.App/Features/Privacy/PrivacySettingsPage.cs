@@ -80,13 +80,13 @@ internal sealed class PrivacySettingsPage : UserControl
             "Applies the lists’ element-hiding (cosmetic) filters to pages as they load. Scriptlets and procedural filters (such as :has-text) are not supported.",
             blocker.CosmeticEnabled, on => blocker.SetCosmeticEnabled(on));
         var status = Caption("");
-        rows.Children.Add(Row(Text("Status"), status));
+        rows.Children.Add(status);
         Loaded += (_, _) => Watch(blocker, () =>
         {
             enabled.IsOn = blocker.IsEnabled;
             cosmetic.IsOn = blocker.CosmeticEnabled;
             cosmetic.IsEnabled = blocker.IsEnabled;
-            status.Text = StatusText();
+            status.Text = "Status: " + StatusText();
         });
     }
 

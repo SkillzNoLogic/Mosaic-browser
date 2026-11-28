@@ -34,6 +34,7 @@ internal static class PrivacyMounts
         FeatureMounts.SettingsPages[SettingsCategory.Privacy] = model => new PrivacySettingsPage(model);
         FeatureMounts.Components["blocker"] = model => new BlockerButton(model);
         AutomationRegistry.Register(PrivacyPreview.HandleAsync);
+        SitePermissionsSection.Source = SitePermissionsAdapter.IfAvailable();
         // The winui area's WebView2 events: DNS over HTTPS in the environment's arguments (after
         // the platform area's languages), and the privacy hooks on every tab's browser.
         Mosaic.App.Chromium.WebView2Engine.ConfigureEnvironment += options =>
