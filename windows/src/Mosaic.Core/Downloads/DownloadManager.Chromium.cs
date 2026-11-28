@@ -110,6 +110,13 @@ public sealed partial class DownloadManager
         }
     }
 
+    /// <summary>What a download held back by SmartScreen says.</summary>
+    public const string SmartScreenFlagged = "Windows flagged this file (Microsoft Defender SmartScreen) · Review to keep or delete it";
+
+    /// <summary>Opens the engine's own panel for a file it holds back, so the user can decide.</summary>
+    public bool ReviewVerdict(Guid id) =>
+        Record(id) is { AwaitingVerdict: true } && ChromiumLink(id) is { } link && link.Review();
+
     /// <summary>A Chromium download's state or progress changed.</summary>
     public void ChromiumUpdated(IChromiumDownload download)
     {
@@ -127,8 +134,17 @@ public sealed partial class DownloadManager
             if (download.TotalBytes > 0) r.TotalBytes = download.TotalBytes;
             r.ReceivedBytes = download.ReceivedBytes;
             r.Speed = speed;
+            r.AwaitingVerdict = download.State == ChromiumDownloadState.AwaitingVerdict;
             switch (download.State)
             {
+                case ChromiumDownloadState.AwaitingVerdict:
+                    // Not stuck and not lost: shown as stopped, with SmartScreen's word for it,
+                    // until the user reviews it (Keep completes it, Delete cancels it).
+                    r.State = DownloadState.Failed;
+                    r.Speed = 0;
+                    r.ErrorMessage = SmartScreenFlagged;
+                    r.CanResume = false;
+                    break;
                 case ChromiumDownloadState.InProgress:
                     r.State = DownloadState.InProgress;
                     r.CanResume = false;
@@ -143,6 +159,7 @@ public sealed partial class DownloadManager
                 case ChromiumDownloadState.Completed:
                     r.State = DownloadState.Completed;
                     r.Speed = 0;
+                    r.ErrorMessage = null;
                     r.EndedAt ??= now;
                     if (!string.IsNullOrEmpty(download.ResultFilePath))
                     {

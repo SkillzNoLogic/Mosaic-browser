@@ -37,6 +37,15 @@ internal static class DownloadsMounts
 
     public static bool IsScripted { get; } = Environment.GetCommandLineArgs().Contains(Automation.Flag);
 
+    /// <summary>
+    /// Microsoft Defender SmartScreen checks Chromium downloads (WebView2's default), except in
+    /// isolated scripted runs: <c>--mosaic-automation</c> with a throwaway profile
+    /// (<c>MOSAIC_DATA_DIR</c>), or the test-only <c>MOSAIC_TEST_NO_SMARTSCREEN=1</c>.
+    /// </summary>
+    public static bool ReputationChecks { get; } =
+        !(Environment.GetEnvironmentVariable("MOSAIC_TEST_NO_SMARTSCREEN") == "1" ||
+          (IsScripted && !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("MOSAIC_DATA_DIR"))));
+
 #pragma warning disable CA2255 // the documented way areas plug in (FeatureMounts); it only stores delegates
     [ModuleInitializer]
 #pragma warning restore CA2255
@@ -58,6 +67,7 @@ internal static class DownloadsMounts
         {
             var state = DownloadsAutomation.State(model.Downloads);
             state["notificationStatus"] = UserNotifications.Status;
+            state["smartScreen"] = ReputationChecks;
             state["taskbar"] = TaskbarProgress.State()["sources"]?[DownloadSystemHooks.Area]?.DeepClone();
             state["notifications"] = new JsonArray([.. (UserNotifications.State()["recent"] as JsonArray ?? [])
                 .OfType<JsonObject>()
@@ -87,7 +97,8 @@ internal static class DownloadsMounts
         // The registry look-up stays off the UI thread; the settings page refreshes it when shown.
         _ = Task.Run(fdm.Refresh);
 
-        chromium = new WebView2Downloads(downloads, WindowHandle);
+        chromium = new WebView2Downloads(downloads, WindowHandle, ReputationChecks,
+            model.ChromiumAvailable && EngineOf(mainWindow) is { } engine ? engine.GetEnvironmentAsync : null);
         downloads.Chromium = chromium;
         WatchForWebViews(model);
 
@@ -146,6 +157,17 @@ internal static class DownloadsMounts
             }
         };
     }
+
+    /// <summary>
+    /// The window's Chromium engine, for its shared environment (the helper that starts
+    /// <c>download &lt;url&gt;</c> before any Chromium tab exists).
+    /// TODO(winui): replace with a public accessor (e.g. <c>MainWindow.Chromium</c>) — this reads the
+    /// window's private field.
+    /// </summary>
+    private static WebView2Engine? EngineOf(Window window) =>
+        window.GetType()
+            .GetFields(global::System.Reflection.BindingFlags.Instance | global::System.Reflection.BindingFlags.NonPublic)
+            .FirstOrDefault(field => field.FieldType == typeof(WebView2Engine))?.GetValue(window) as WebView2Engine;
 
     /// <summary>Opens Settings › Downloads (in the main window).</summary>
     public static Task OpenSettingsAsync(BrowserModel model)

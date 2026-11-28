@@ -209,6 +209,16 @@ public sealed class DownloadsEndToEndTests : IDisposable
         Assert.Equal(folder, state["folder"]!.GetValue<string>());
         Assert.False(string.IsNullOrEmpty(state["knownDownloadsFolder"]?.GetValue<string>()));
 
+        // SmartScreen is off only because this is an isolated scripted run.
+        Assert.False(state["smartScreen"]!.GetValue<bool>());
+
+        // "download <url>" before any Chromium tab exists still downloads in Chromium.
+        server.Serve("files/first.txt", ThrottledServer.Pattern(4_000), "text/plain", "attachment; filename=\"first.txt\"");
+        await Ok("download", server.Url("files/first.txt"));
+        state = await Until(d => State(d, "first.txt") == "completed", "first.txt (helper, no Chromium tab yet) to complete");
+        Assert.Equal("chromium", Item(state, "first.txt")!["engine"]!.GetValue<string>());
+        Assert.NotEqual("", state["lastNotification"]!.GetValue<string>());
+
         // Chromium: a page link that is an attachment.
         await Ok("engine", "chromium");
         await Ok("navigate", server.Url("files/report.pdf"));
@@ -349,7 +359,7 @@ public sealed class DownloadsEndToEndTests : IDisposable
         var historyFile = state["historyFile"]!.GetValue<string>();
         var history = JsonNode.Parse(File.ReadAllText(historyFile))!.AsObject();
         Assert.Equal(1, history["version"]!.GetValue<int>());
-        Assert.True(history["downloads"]!.AsArray().Count >= 6);
+        Assert.True(history["downloads"]!.AsArray().Count >= 7);
         await File.WriteAllTextAsync(Path.Combine(shots, "downloads-dump.json"), (await Downloads()).ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
 
         // Clearing keeps the files.

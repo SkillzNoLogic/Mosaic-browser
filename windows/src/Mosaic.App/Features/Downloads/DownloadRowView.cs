@@ -150,7 +150,7 @@ internal sealed class DownloadRowView : Grid
 
     private void UpdateActions(bool exists)
     {
-        var key = $"{record.State}:{exists}:{record.Engine}";
+        var key = $"{record.State}:{exists}:{record.Engine}:{record.AwaitingVerdict}";
         if (key == shownActions) return;
         shownActions = key;
         actions.Children.Clear();
@@ -163,6 +163,9 @@ internal sealed class DownloadRowView : Grid
             case DownloadState.Paused:
                 actions.Children.Add(ActionButton("play.circle", "Resume", () => downloads.Resume(record.Id)));
                 actions.Children.Add(ActionButton("xmark.circle", "Cancel", () => downloads.Cancel(record.Id)));
+                break;
+            case DownloadState.Failed when record.AwaitingVerdict:
+                actions.Children.Add(ActionButton("exclamationmark.shield", "Review (keep or delete)", () => downloads.ReviewVerdict(record.Id)));
                 break;
             case DownloadState.Failed or DownloadState.Cancelled:
                 actions.Children.Add(ActionButton("arrow.clockwise.circle",
@@ -225,6 +228,9 @@ internal static class DownloadMenus
                 case DownloadState.Paused:
                     Add("Resume", () => downloads.Resume(record.Id));
                     Add("Cancel", () => downloads.Cancel(record.Id));
+                    break;
+                case DownloadState.Failed when record.AwaitingVerdict:
+                    Add("Review (keep or delete)…", () => downloads.ReviewVerdict(record.Id));
                     break;
                 case DownloadState.Failed or DownloadState.Cancelled:
                     Add(record.Engine == DownloadEngine.Fdm ? "Download in Mosaic" : "Retry", () => downloads.Retry(record.Id));

@@ -19,7 +19,9 @@ namespace Mosaic.App.Features.Downloads;
 /// file, its <c>DownloadStarting</c> reaches the manager as usual; if it turns out to be a page,
 /// the manager downloads it with Gecko instead (<see cref="DownloadManager.ChromiumStartFailed"/>).</para>
 /// </remarks>
-internal sealed class WebView2Downloads(DownloadManager manager, nint window) : IChromiumDownloadService
+internal sealed class WebView2Downloads(
+    DownloadManager manager, nint window, bool reputationChecks, Func<Task<CoreWebView2Environment>>? environmentSource = null)
+    : IChromiumDownloadService
 {
     private static readonly TimeSpan HelperPatience = TimeSpan.FromSeconds(30);
 
@@ -49,11 +51,14 @@ internal sealed class WebView2Downloads(DownloadManager manager, nint window) : 
         environment ??= core.Environment;
         profile ??= core.Profile;
         UserAgent ??= core.Settings.UserAgent;
-        // Download checks stay on this PC, as in Gecko (the agent turns off its remote
-        // reputation check): no SmartScreen look-up of every file. Windows still checks a file
-        // when it is opened, because it carries the Mark of the Web.
-        try { core.Settings.IsReputationCheckingRequired = false; }
-        catch (Exception) { }
+        // Microsoft Defender SmartScreen stays on (WebView2's default): it protects people from
+        // malware. Only isolated scripted runs turn it off (see DownloadsMounts.ReputationChecks),
+        // since the runner's verdicts for test files would hold them back.
+        if (!reputationChecks)
+        {
+            try { core.Settings.IsReputationCheckingRequired = false; }
+            catch (Exception) { }
+        }
         // The tab and helper are captured here: WinRT may hand out a different wrapper object
         // for the same CoreWebView2 elsewhere, so they are never looked up by identity.
         core.DownloadStarting += (sender, args) => OnDownloadStarting(sender, args, tabId, isHelper);
@@ -105,7 +110,7 @@ internal sealed class WebView2Downloads(DownloadManager manager, nint window) : 
             }
             tabHintsByUrl.Remove(args.DownloadOperation.Uri);
             var operation = args.DownloadOperation;
-            var download = new WebView2Download(operation);
+            var download = new WebView2Download(operation, sender);
             var suggested = DownloadFileName.FromContentDisposition(operation.ContentDisposition)
                 ?? (string.IsNullOrEmpty(args.ResultFilePath) ? null : Path.GetFileName(args.ResultFilePath));
             string? requested = null;
@@ -122,7 +127,11 @@ internal sealed class WebView2Downloads(DownloadManager manager, nint window) : 
                 return;
             }
             args.ResultFilePath = path;
-            operation.BytesReceivedChanged += (_, _) => manager.ChromiumUpdated(download);
+            operation.BytesReceivedChanged += (_, _) =>
+            {
+                manager.ChromiumUpdated(download);
+                WatchForVerdict(download);
+            };
             operation.StateChanged += (_, _) => manager.ChromiumUpdated(download);
             manager.ChromiumUpdated(download);
         }
@@ -136,11 +145,31 @@ internal sealed class WebView2Downloads(DownloadManager manager, nint window) : 
         }
     }
 
+    /// <summary>How long a fully received file may sit unfinished before it counts as held back.</summary>
+    private static readonly TimeSpan VerdictPatience = TimeSpan.FromSeconds(8);
+
+    /// <summary>
+    /// SmartScreen holds a flagged file (all bytes received, still "in progress") until someone
+    /// chooses Keep or Delete in WebView2's own panel, which Mosaic hides. Rather than leave the
+    /// item looking stuck, it is shown as flagged, with a Review action that opens that panel.
+    /// </summary>
+    private async void WatchForVerdict(WebView2Download download)
+    {
+        if (download.IsWatched || download.TotalBytes <= 0 || download.ReceivedBytes < download.TotalBytes) return;
+        download.IsWatched = true;
+        await Task.Delay(VerdictPatience);
+        if (download.State != ChromiumDownloadState.InProgress || download.ReceivedBytes < download.TotalBytes) return;
+        download.IsHeldBack = true;
+        manager.ChromiumUpdated(download);
+    }
+
     // ---- IChromiumDownloadService ----
 
     public bool StartDownload(string url)
     {
-        if (environment is null || window == 0) return false;
+        // Before any Chromium tab exists the shared environment is not known yet; the engine
+        // creates it on request (environmentSource), so the download still starts in Chromium.
+        if ((environment is null && environmentSource is null) || window == 0) return false;
         _ = FetchWithHelperAsync(url);
         return true;
     }
@@ -173,9 +202,10 @@ internal sealed class WebView2Downloads(DownloadManager manager, nint window) : 
 
     private async Task<CoreWebView2Controller?> CreateHelperAsync()
     {
-        if (environment is null) return null;
         try
         {
+            if (environment is null && environmentSource is not null) environment = await environmentSource();
+            if (environment is null) return null;
             var controller = await environment.CreateCoreWebView2ControllerAsync(
                 CoreWebView2ControllerWindowReference.CreateFromWindowHandle((ulong)window));
             controller.IsVisible = false;
@@ -220,7 +250,7 @@ internal sealed class WebView2Downloads(DownloadManager manager, nint window) : 
 }
 
 /// <summary><see cref="IChromiumDownload"/> over WebView2's download operation.</summary>
-internal sealed class WebView2Download(CoreWebView2DownloadOperation operation) : IChromiumDownload
+internal sealed class WebView2Download(CoreWebView2DownloadOperation operation, CoreWebView2 webView) : IChromiumDownload
 {
     public string Url => operation.Uri;
     public string ResultFilePath => operation.ResultFilePath;
@@ -229,10 +259,16 @@ internal sealed class WebView2Download(CoreWebView2DownloadOperation operation) 
     public long ReceivedBytes => operation.BytesReceived;
     public bool CanResume => operation.CanResume;
 
+    /// <summary>Being watched for a SmartScreen hold (see <c>WebView2Downloads.WatchForVerdict</c>).</summary>
+    internal bool IsWatched { get; set; }
+
+    /// <summary>Fully received but held back: SmartScreen is waiting for the user's decision.</summary>
+    internal bool IsHeldBack { get; set; }
+
     public ChromiumDownloadState State => operation.State switch
     {
         CoreWebView2DownloadState.Completed => ChromiumDownloadState.Completed,
-        CoreWebView2DownloadState.InProgress => ChromiumDownloadState.InProgress,
+        CoreWebView2DownloadState.InProgress => IsHeldBack ? ChromiumDownloadState.AwaitingVerdict : ChromiumDownloadState.InProgress,
         // Pausing and cancelling are interruptions with a reason, in WebView2.
         _ => operation.InterruptReason switch
         {
@@ -241,6 +277,20 @@ internal sealed class WebView2Download(CoreWebView2DownloadOperation operation) 
             _ => ChromiumDownloadState.Interrupted,
         },
     };
+
+    /// <summary>WebView2's own download panel, where SmartScreen offers Keep / Delete.</summary>
+    public bool Review()
+    {
+        try
+        {
+            webView.OpenDefaultDownloadDialog();
+            return true;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
 
     public string? InterruptReason => operation.State == CoreWebView2DownloadState.Interrupted
         ? Describe(operation.InterruptReason)
@@ -256,9 +306,9 @@ internal sealed class WebView2Download(CoreWebView2DownloadOperation operation) 
         CoreWebView2DownloadInterruptReason.FileNoSpace => "The disk is full",
         CoreWebView2DownloadInterruptReason.FileNameTooLong => "The file name is too long",
         CoreWebView2DownloadInterruptReason.FileTooLarge => "The file is too large for this drive",
-        CoreWebView2DownloadInterruptReason.FileMalicious => "Blocked: the file may be dangerous",
-        CoreWebView2DownloadInterruptReason.FileBlockedByPolicy => "Blocked by policy",
-        CoreWebView2DownloadInterruptReason.FileSecurityCheckFailed => "Blocked by a security check (antivirus)",
+        CoreWebView2DownloadInterruptReason.FileMalicious => "Blocked: Windows flagged this file as harmful (Microsoft Defender SmartScreen)",
+        CoreWebView2DownloadInterruptReason.FileBlockedByPolicy => "Blocked by your organisation's policy",
+        CoreWebView2DownloadInterruptReason.FileSecurityCheckFailed => "Blocked by a virus scan",
         CoreWebView2DownloadInterruptReason.FileFailed or CoreWebView2DownloadInterruptReason.FileTransientError
             or CoreWebView2DownloadInterruptReason.FileTooShort or CoreWebView2DownloadInterruptReason.FileHashMismatch
             => "Could not write the file",

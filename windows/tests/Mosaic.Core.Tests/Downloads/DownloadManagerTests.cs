@@ -22,6 +22,24 @@ internal sealed class FakeChromiumDownload(string url, string resultPath, long t
     public void Cancel() { Actions.Add("cancel"); State = ChromiumDownloadState.Cancelled; }
 }
 
+internal sealed class ReviewableDownload(string url) : IChromiumDownload
+{
+    private readonly FakeChromiumDownload inner = new(url, "");
+    public int Reviews { get; private set; }
+    public string Url => inner.Url;
+    public string ResultFilePath { get => inner.ResultFilePath; set => inner.ResultFilePath = value; }
+    public string? MimeType => null;
+    public long TotalBytes => inner.TotalBytes;
+    public long ReceivedBytes { get => inner.ReceivedBytes; set => inner.ReceivedBytes = value; }
+    public ChromiumDownloadState State { get => inner.State; set => inner.State = value; }
+    public string? InterruptReason => null;
+    public bool CanResume => false;
+    public void Pause() { }
+    public void Resume() { }
+    public void Cancel() { }
+    public bool Review() { Reviews++; return true; }
+}
+
 internal sealed class FakeFdm : IFreeDownloadManager
 {
     public bool IsInstalled { get; set; } = true;
@@ -87,6 +105,14 @@ internal sealed class DownloadsFixture : IDisposable
         return (download, path);
     }
 
+    public void Complete(ReviewableDownload download, string content = "data")
+    {
+        File.WriteAllText(download.ResultFilePath, content);
+        download.ReceivedBytes = download.TotalBytes;
+        download.State = ChromiumDownloadState.Completed;
+        Manager.ChromiumUpdated(download);
+    }
+
     public void Complete(FakeChromiumDownload download, string content = "data")
     {
         File.WriteAllText(download.ResultFilePath, content);
@@ -140,6 +166,7 @@ public class DownloadManagerChromiumTests
         Assert.Equal(4, record.TotalBytes); // the real size on disk
         Assert.True(f.Manager.HasUnseenCompletion);
         Assert.Equal(["Downloaded “report.pdf”"], f.Notices);
+        Assert.Equal("Notice: Downloaded “report.pdf”", f.Manager.LastNotification);
         Assert.Equal((0, (double?)null), f.Shell.LastProgress);
         Assert.Contains(OperatingSystem.IsWindows() ? "Written" : "Unsupported", f.Manager.LastMarkOfTheWeb);
         f.Manager.Flush();
@@ -243,6 +270,41 @@ public class DownloadManagerChromiumTests
         var (_, again) = await f.StartChromiumAsync();
         Assert.Equal(path, again);
         Assert.Single(f.Manager.Items);
+    });
+
+    [Fact]
+    public void ShowsASmartScreenHoldAndLetsTheUserReviewIt() => TestLoop.Run(async () =>
+    {
+        using var f = new DownloadsFixture();
+        var download = new ReviewableDownload("https://x.org/tool.exe");
+        download.ResultFilePath = (await f.Manager.ChromiumStartingAsync(download, null, null))!;
+        download.ReceivedBytes = download.TotalBytes;
+        download.State = ChromiumDownloadState.AwaitingVerdict;
+        f.Manager.ChromiumUpdated(download);
+        Assert.Equal(DownloadState.Failed, f.Only.State);
+        Assert.True(f.Only.AwaitingVerdict);
+        Assert.Equal(DownloadManager.SmartScreenFlagged, f.Only.ErrorMessage);
+        Assert.True(f.Manager.ReviewVerdict(f.Only.Id));
+        Assert.Equal(1, download.Reviews);
+        // The user chose Keep in the panel: it completes like any other download.
+        f.Complete(download);
+        Assert.Equal(DownloadState.Completed, f.Only.State);
+        Assert.False(f.Only.AwaitingVerdict);
+        Assert.Null(f.Only.ErrorMessage);
+        Assert.False(f.Manager.ReviewVerdict(f.Only.Id));
+    });
+
+    [Fact]
+    public void RecordsHowAFinishedDownloadWasAnnounced() => TestLoop.Run(async () =>
+    {
+        using var f = new DownloadsFixture();
+        var (a, _) = await f.StartChromiumAsync(url: "https://x.org/a.txt");
+        f.Complete(a);
+        Assert.Equal("Notice: Downloaded “a.txt”", f.Manager.LastNotification);
+        f.Manager.IsPageShown = () => true;
+        var (b, _) = await f.StartChromiumAsync(url: "https://x.org/b.txt");
+        f.Complete(b);
+        Assert.Equal("Downloads page: “b.txt” finished", f.Manager.LastNotification);
     });
 
     [Fact]
@@ -572,6 +634,12 @@ public class DownloadsAutomationTests
         using var f = new DownloadsFixture();
         Assert.Equal("""{"ok":true}""", DownloadsAutomation.Handle(f.Manager, "downloadsSetting", "fdmMode=ask")!.Json);
         DownloadsAutomation.Handle(f.Manager, "downloadsSetting", "organize=on");
+        var fresh = Path.Combine(f.Root, "not", "yet", "there");
+        Assert.Equal("""{"ok":true}""", DownloadsAutomation.Handle(f.Manager, "downloadsFolder", fresh)!.Json);
+        Assert.True(Directory.Exists(fresh));
+        Assert.Equal(fresh, f.Settings.FolderPath);
+        Assert.Contains("cannot be used", DownloadsAutomation.Handle(f.Manager, "downloadsFolder", "bad\0name")!.Json);
+        f.Settings.FolderPath = f.Folder;
         Assert.Contains("Unknown", DownloadsAutomation.Handle(f.Manager, "downloadsSetting", "bogus=1")!.Json);
         Assert.Null(DownloadsAutomation.Handle(f.Manager, "navigate", "x"));
         var (download, _) = await f.StartChromiumAsync(url: "https://x.org/tool.msi");

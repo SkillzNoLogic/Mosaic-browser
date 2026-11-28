@@ -475,7 +475,16 @@ public sealed partial class DownloadManager : ObservableObject
             var warning = current.NeedsSafetyConfirmation ? " Check the warning before opening it." : "";
             if (Shell.IsAppActive)
             {
-                if (IsPageShown?.Invoke() != true) ShowNotice?.Invoke($"Downloaded “{current.FileName}”");
+                // In front: a notice in Mosaic, or nothing extra when the Downloads page shows it.
+                if (IsPageShown?.Invoke() == true)
+                {
+                    LastNotification = $"Downloads page: “{current.FileName}” finished";
+                }
+                else
+                {
+                    LastNotification = $"Notice: Downloaded “{current.FileName}”";
+                    ShowNotice?.Invoke($"Downloaded “{current.FileName}”");
+                }
             }
             else
             {
