@@ -250,6 +250,34 @@ namespace MosaicE2E
         /// Brings a window to the front. Windows only lets the foreground process do that, so an
         /// Alt press first makes this process count as having had input (the usual work-around).
         /// </summary>
+        /// <summary>
+        /// Share (0..1) of sampled points whose colour differs between two images of the same size;
+        /// -1 when they cannot be compared. Tells whether an overlay really appeared.
+        /// </summary>
+        public static double Difference(string first, string second)
+        {
+            try
+            {
+                using (var a = new Bitmap(first))
+                using (var b = new Bitmap(second))
+                {
+                    if (a.Width != b.Width || a.Height != b.Height) return 1.0;
+                    int samples = 64, differing = 0;
+                    for (int i = 0; i < samples; i++)
+                    {
+                        for (int j = 0; j < samples; j++)
+                        {
+                            int x = (int)((a.Width - 1) * (i + 0.5) / samples);
+                            int y = (int)((a.Height - 1) * (j + 0.5) / samples);
+                            if (a.GetPixel(x, y).ToArgb() != b.GetPixel(x, y).ToArgb()) differing++;
+                        }
+                    }
+                    return (double)differing / (samples * samples);
+                }
+            }
+            catch (Exception) { return -1; }
+        }
+
         public static bool Activate(long handle)
         {
             var window = new IntPtr(handle);

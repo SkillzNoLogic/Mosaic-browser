@@ -37,11 +37,24 @@ function Invoke-GalleryItem {
         Runs one gallery item's steps; a pending command is recorded in the gallery instead of
         ending the scenario. Returns 'captured', 'pending' or 'failed'.
     #>
-    param([string]$Group, [string]$Name, [scriptblock]$Steps, [scriptblock]$Cleanup)
+    param([string]$Group, [string]$Name, [scriptblock]$Steps, [scriptblock]$Cleanup, [switch]$MustChange)
     $status = 'captured'
     try {
+        $before = $null
+        if ($MustChange) { $before = Save-Screenshot "$Name-before" -Directory (Join-Path (Get-E2EConfig).OutputDirectory 'gallery\_before') }
         $null = & $Steps
-        if (-not (Save-GalleryShot $Group $Name)) { $status = 'failed' }
+        $after = Save-GalleryShot $Group $Name
+        if (-not $after) { $status = 'failed' }
+        elseif ($before) {
+            # An overlay that the command accepted but that did not appear in the window.
+            $difference = [MosaicE2E.Win32]::Difference($before, $after)
+            Write-Step ("{0}: {1:P1} of the window changed" -f $Name, $difference)
+            if ($difference -ge 0 -and $difference -lt 0.002) {
+                $script:GalleryItems[$script:GalleryItems.Count - 1].Status = 'failed'
+                $script:GalleryItems[$script:GalleryItems.Count - 1].Note = 'the command was accepted but nothing changed in the window (overlay not shown, or not in the screenshot)'
+                $status = 'failed'
+            }
+        }
     }
     catch {
         if ($_.Exception -is [MosaicE2E.PendingException]) {
@@ -145,43 +158,43 @@ Register-Scenario -Area gallery -Name 'every settings category, light and dark' 
 Register-Scenario -Area gallery -Name 'key overlays and panels' -Body {
     $statuses = @()
     $null = Open-TestPage '/find.html' -Engine chromium -Title 'Mosaic Find Page'
-    $statuses += Invoke-GalleryItem 'Overlays' 'command-palette' { Invoke-Mosaic 'palette' 'open' | Out-Null; Invoke-Mosaic 'paletteQuery' 'new' | Out-Null; Start-Sleep -Milliseconds 600 } { Invoke-Mosaic 'palette' 'close' -Quiet | Out-Null }
-    $statuses += Invoke-GalleryItem 'Overlays' 'command-palette-dark' { Set-Scheme 'dark'; Invoke-Mosaic 'palette' 'open' | Out-Null; Start-Sleep -Milliseconds 600 } { Invoke-Mosaic 'palette' 'close' -Quiet | Out-Null; Set-Scheme 'light' }
-    $statuses += Invoke-GalleryItem 'Overlays' 'tab-search' { Invoke-Mosaic 'tabSearch' 'show' | Out-Null; Start-Sleep -Milliseconds 600 } { Invoke-Mosaic 'tabSearch' 'hide' -Quiet | Out-Null }
-    $statuses += Invoke-GalleryItem 'Overlays' 'find-bar' { Invoke-Mosaic 'page.find' 'needle' | Out-Null; Start-Sleep -Milliseconds 800 } { Invoke-Mosaic 'page.findClose' -Quiet | Out-Null }
-    $statuses += Invoke-GalleryItem 'Overlays' 'blocker-popover' { Invoke-Mosaic 'showBlocker' 'true' | Out-Null; Start-Sleep -Milliseconds 600 } { Invoke-Mosaic 'showBlocker' 'false' -Quiet | Out-Null }
-    $statuses += Invoke-GalleryItem 'Overlays' 'extensions' { Invoke-Mosaic 'showExtensions' 'true' | Out-Null; Start-Sleep -Milliseconds 600 } { Invoke-Mosaic 'showExtensions' 'false' -Quiet | Out-Null }
-    $statuses += Invoke-GalleryItem 'Overlays' 'downloads-popover' { Invoke-Mosaic 'downloadsPopover' 'true' | Out-Null; Start-Sleep -Milliseconds 600 } { Invoke-Mosaic 'downloadsPopover' 'false' -Quiet | Out-Null }
-    $statuses += Invoke-GalleryItem 'Overlays' 'permission-prompt' {
+    $statuses += Invoke-GalleryItem -MustChange 'Overlays' 'command-palette' { Invoke-Mosaic 'palette' 'open' | Out-Null; Invoke-Mosaic 'paletteQuery' 'new' | Out-Null; Start-Sleep -Milliseconds 600 } { Invoke-Mosaic 'palette' 'close' -Quiet | Out-Null }
+    $statuses += Invoke-GalleryItem -MustChange 'Overlays' 'command-palette-dark' { Set-Scheme 'dark'; Invoke-Mosaic 'palette' 'open' | Out-Null; Start-Sleep -Milliseconds 600 } { Invoke-Mosaic 'palette' 'close' -Quiet | Out-Null; Set-Scheme 'light' }
+    $statuses += Invoke-GalleryItem -MustChange 'Overlays' 'tab-search' { Invoke-Mosaic 'tabSearch' 'show' | Out-Null; Start-Sleep -Milliseconds 600 } { Invoke-Mosaic 'tabSearch' 'hide' -Quiet | Out-Null }
+    $statuses += Invoke-GalleryItem -MustChange 'Overlays' 'find-bar' { Invoke-Mosaic 'page.find' 'needle' | Out-Null; Start-Sleep -Milliseconds 800 } { Invoke-Mosaic 'page.findClose' -Quiet | Out-Null }
+    $statuses += Invoke-GalleryItem -MustChange 'Overlays' 'blocker-popover' { Invoke-Mosaic 'showBlocker' 'true' | Out-Null; Start-Sleep -Milliseconds 600 } { Invoke-Mosaic 'showBlocker' 'false' -Quiet | Out-Null }
+    $statuses += Invoke-GalleryItem -MustChange 'Overlays' 'extensions' { Invoke-Mosaic 'showExtensions' 'true' | Out-Null; Start-Sleep -Milliseconds 600 } { Invoke-Mosaic 'showExtensions' 'false' -Quiet | Out-Null }
+    $statuses += Invoke-GalleryItem -MustChange 'Overlays' 'downloads-popover' { Invoke-Mosaic 'downloadsPopover' 'true' | Out-Null; Start-Sleep -Milliseconds 600 } { Invoke-Mosaic 'downloadsPopover' 'false' -Quiet | Out-Null }
+    $statuses += Invoke-GalleryItem -MustChange 'Overlays' 'permission-prompt' {
         $null = Open-TestPage '/permissions.html?ask=geolocation' -Engine chromium -Title 'Mosaic Permissions Page'
         $state = Get-MosaicState
         $null = Require-Field $state 'page.permissionPrompts' -Owner 'engine'
         $null = Wait-State 'a permission prompt' { param($s) @(Get-Field $s 'page.permissionPrompts').Count -gt 0 }
     } { Invoke-Mosaic 'page.permission' 'dismiss' -Quiet | Out-Null }
-    $statuses += Invoke-GalleryItem 'Overlays' 'popup-notice' {
+    $statuses += Invoke-GalleryItem -MustChange 'Overlays' 'popup-notice' {
         $null = Open-TestPage '/popup.html' -Engine chromium -Title 'Mosaic Popup Page'
         $null = Require-Field (Get-MosaicState) 'page.popupNotices' -Owner 'engine'
         $null = Wait-State 'a pop-up notice' { param($s) @(Get-Field $s 'page.popupNotices').Count -gt 0 }
     } { Invoke-Mosaic 'page.popup' 'dismiss' -Quiet | Out-Null }
-    $statuses += Invoke-GalleryItem 'Overlays' 'javascript-dialog' {
+    $statuses += Invoke-GalleryItem -MustChange 'Overlays' 'javascript-dialog' {
         $null = Open-TestPage '/dialogs.html?kind=confirm' -Engine chromium -Title 'Mosaic Dialogs Page'
         $null = Require-Field (Get-MosaicState) 'page.dialogs' -Owner 'engine'
         $null = Wait-State 'a JavaScript dialog' { param($s) @(Get-Field $s 'page.dialogs').Count -gt 0 }
     } { Invoke-Mosaic 'page.dialog' 'cancel' -Quiet | Out-Null }
-    $statuses += Invoke-GalleryItem 'Overlays' 'password-save-prompt' {
+    $statuses += Invoke-GalleryItem -MustChange 'Overlays' 'password-save-prompt' {
         $null = Require-Field (Get-MosaicState) 'passwords' -Owner 'passwords'
         $null = Open-TestPage "/login.html?autosubmit=gallery:Gallery-Secret-9" -Engine chromium -Title 'Mosaic Login Page'
         $null = Wait-State 'a password save prompt' { param($s) @(@(Get-Field $s 'passwords.tabs') | Where-Object { (Get-Field $_ 'prompt') -in @('save', 'update') }).Count -gt 0 }
     } { Invoke-Mosaic 'passwordsPrompt' 'notnow' -Quiet | Out-Null }
-    $statuses += Invoke-GalleryItem 'Overlays' 'reader-view' {
+    $statuses += Invoke-GalleryItem -MustChange 'Overlays' 'reader-view' {
         $null = Open-TestPage '/article.html' -Engine chromium -Title 'The Quiet Harbour'
         Invoke-Mosaic 'reader' 'on' | Out-Null
         Start-Sleep -Milliseconds 1200
     } { Invoke-Mosaic 'reader' 'off' -Quiet | Out-Null }
-    $statuses += Invoke-GalleryItem 'Overlays' 'clear-browsing-data' { Invoke-Mosaic 'privacy.settings' 'clear' | Out-Null; Start-Sleep -Milliseconds 800 } { Invoke-Mosaic 'closeSettings' -Quiet | Out-Null }
-    $statuses += Invoke-GalleryItem 'Overlays' 'layout-canvas' { Invoke-Mosaic 'canvasMode' 'layout' | Out-Null; Start-Sleep -Milliseconds 800 } { Invoke-Mosaic 'closeSettings' -Quiet | Out-Null }
-    $statuses += Invoke-GalleryItem 'Overlays' 'gradient-studio' { Invoke-Mosaic 'canvasMode' 'gradient' | Out-Null; Start-Sleep -Milliseconds 800 } { Invoke-Mosaic 'closeSettings' -Quiet | Out-Null }
-    $statuses += Invoke-GalleryItem 'Overlays' 'sidebar' { Invoke-Mosaic 'mosaic' 'zenArc' | Out-Null; Invoke-Mosaic 'sidebar' 'show' | Out-Null; Start-Sleep -Milliseconds 600 } $null
+    $statuses += Invoke-GalleryItem -MustChange 'Overlays' 'clear-browsing-data' { Invoke-Mosaic 'privacy.settings' 'clear' | Out-Null; Start-Sleep -Milliseconds 800 } { Invoke-Mosaic 'closeSettings' -Quiet | Out-Null }
+    $statuses += Invoke-GalleryItem -MustChange 'Overlays' 'layout-canvas' { Invoke-Mosaic 'canvasMode' 'layout' | Out-Null; Start-Sleep -Milliseconds 800 } { Invoke-Mosaic 'closeSettings' -Quiet | Out-Null }
+    $statuses += Invoke-GalleryItem -MustChange 'Overlays' 'gradient-studio' { Invoke-Mosaic 'canvasMode' 'gradient' | Out-Null; Start-Sleep -Milliseconds 800 } { Invoke-Mosaic 'closeSettings' -Quiet | Out-Null }
+    $statuses += Invoke-GalleryItem -MustChange 'Overlays' 'sidebar' { Invoke-Mosaic 'mosaic' 'zenArc' | Out-Null; Invoke-Mosaic 'sidebar' 'show' | Out-Null; Start-Sleep -Milliseconds 600 } $null
     Complete-GalleryScenario $statuses 'overlay'
 }
 
