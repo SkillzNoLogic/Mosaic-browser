@@ -158,7 +158,7 @@ public sealed class VerticalTabList : UserControl
     private Button TabRow(BrowserTab tab, TabGroup? group)
     {
         var title = new TextBlock { TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
-        var icon = TabIcon(tab);
+        var icon = new ContentControl { Content = TabIcon(tab), IsTabStop = false };
         var audio = new ContentControl { VerticalAlignment = VerticalAlignment.Center };
         var close = new Button
         {
@@ -180,6 +180,7 @@ public sealed class VerticalTabList : UserControl
 
         void Refresh()
         {
+            icon.Content = TabIcon(tab);
             title.Text = tab.DisplayTitle;
             title.FontWeight = tab.IsSelected ? FontWeights.SemiBold : FontWeights.Normal;
             row.Background = tab.IsSelected ? TabsStyle.Subtle : new SolidColorBrush(TabsStyle.Transparent);
@@ -201,13 +202,15 @@ public sealed class VerticalTabList : UserControl
 
     private Button PinnedTile(BrowserTab tab)
     {
-        var tile = RowButton(TabIcon(tab, 18));
+        var tileIcon = new ContentControl { Content = TabIcon(tab, 18), IsTabStop = false };
+        var tile = RowButton(tileIcon);
         tile.Width = 42;
         tile.Height = 36;
         tile.Padding = new Thickness(0);
         tile.HorizontalContentAlignment = HorizontalAlignment.Center;
         void Refresh()
         {
+            tileIcon.Content = TabIcon(tab, 18);
             tile.Background = tab.IsSelected ? TabsStyle.Subtle : TabsStyle.Card;
             tile.BorderBrush = tab.IsSelected ? TabsStyle.Accent : TabsStyle.CardStroke;
             tile.BorderThickness = new Thickness(1);
