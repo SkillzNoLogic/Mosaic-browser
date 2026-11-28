@@ -296,6 +296,17 @@ internal sealed class CommandPaletteView : Grid
         return row;
     }
 
+    private static ShortcutModifiers CurrentModifiers()
+    {
+        static bool Down(VirtualKey key) =>
+            (Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(key) & Windows.UI.Core.CoreVirtualKeyStates.Down) != 0;
+        var modifiers = ShortcutModifiers.None;
+        if (Down(VirtualKey.Control)) modifiers |= ShortcutModifiers.Control;
+        if (Down(VirtualKey.Shift)) modifiers |= ShortcutModifiers.Shift;
+        if (Down(VirtualKey.Menu)) modifiers |= ShortcutModifiers.Alt;
+        return modifiers;
+    }
+
     private void PanelKeyDown(object sender, KeyRoutedEventArgs e)
     {
         var ctrl = (Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control)
@@ -321,7 +332,11 @@ internal sealed class CommandPaletteView : Grid
                 palette.MoveSelection(-1);
                 break;
             default:
-                return;
+                // The palette is in a popup, outside the window's key handler: its own shortcut
+                // (Ctrl+K unless changed) closes it from here.
+                if (model.Productivity.Shortcuts.Match(new KeyCombo((int)e.Key, CurrentModifiers())) != ShortcutCommands.CommandPalette) return;
+                palette.Dismiss();
+                break;
         }
         e.Handled = true;
     }
