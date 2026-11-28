@@ -15,7 +15,7 @@ MB. The v0.1 WPF app (`src/Mosaic.App.Wpf`, same engines, measured the same way 
 
 | | x64 | v0.1 WPF x64 | ARM64 | v0.1 WPF ARM64 |
 | --- | ---: | ---: | ---: | ---: |
-| Runner CPU, 4 logical processors, 16 GB | AMD EPYC 7763 | Xeon 8370C | Cobalt 100 | Cobalt 100 |
+| Runner CPU, 4 logical processors, 16 GB | AMD EPYC 7763 | AMD EPYC 9V74 | Cobalt 100 | Cobalt 100 |
 | **Warm start**: window shown | 815 (858) | 569 | 665 (706) | 657 |
 | warm: runtime start → `main` | 95 | | 82 | |
 | warm: start-up hooks begin (`modelReady`) | 909 | | 715 | |
@@ -240,13 +240,14 @@ integrator for the owning area.
    engines); also **platform**, whose `Closed` handler blocks the UI thread for up to 1 s
    (`platform.Store.FlushAsync().Wait(TimeSpan.FromSeconds(1))`), and **downloads/tabs**, whose
    `Closed` handlers flush synchronously. The harness now records every launch's exit code.
-4. **Window shown later than v0.1: 815 vs 569 ms warm on x64** (+246 ms, though on different
-   runner CPUs; ARM64, same CPU: 665 vs 657 ms). Of the warm start, ~95 ms is the runtime before
-   `main`; the start-up hooks begin at ~909 ms; the **first frame comes ~500 ms after the hooks
-   begin** (x64 909 → 1406 ms, ARM64 715 → 1066 ms). That half second is UI-thread work in the
-   areas' start-up hooks and the composed shell before WinUI can draw. It cannot be split per
-   area yet: **winui**, please time each hook (call sites, below). ReadyToRun (now on) takes
-   ~40 % off all of it.
+4. **~500 ms of UI-thread work between the start-up hooks and the first frame.** The window
+   itself is shown about as early as v0.1's (same runner CPU: x64 EPYC 9V74 615 vs 569 ms
+   without ReadyToRun; ARM64 665 vs 657 ms), but the first frame of Mosaic's content comes
+   ~500 ms after the hooks begin (warm `modelReady` → `firstFrame`: x64 909 → 1406 ms, ARM64
+   715 → 1066 ms): the areas' start-up hooks and the composed shell run on the UI thread before
+   WinUI can draw. Of the warm start, ~95 ms is the runtime before `main`. It cannot be split per
+   area yet: **winui**, please time each hook (call sites, below). ReadyToRun (now on) takes ~40 %
+   off all of it.
 5. **Session restore starts the first page ~340 ms later than a command-line address**
    (`firstNavigationStarted` 1249 ms warm vs 907 ms on first run; ARM64 943 vs ~750 ms).
    **tabs**: restoring after the hooks and the first layout is right, but the selected tab's
