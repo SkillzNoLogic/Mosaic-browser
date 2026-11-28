@@ -795,7 +795,8 @@ public sealed partial class BrowserModel : ObservableObject
         };
         browser.NewTabRequested += url =>
         {
-            if (Current()) OpenLinkedTab(url, tab);  // tabs: next to its opener, in its group
+            if (!Current() || SuppressesPopup(tab, url)) return; // engine: pop-up blocking
+            OpenLinkedTab(url, tab);  // tabs: next to its opener, in its group
         };
         browser.BlockedCountChanged += count =>
         {
