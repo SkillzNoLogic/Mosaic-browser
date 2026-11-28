@@ -19,6 +19,7 @@ internal static class EngineMounts
         AutomationRegistry.RegisterState("pageOverlay", _ => PageOverlayView.Current?.AutomationState());
         AddIcons();
         EngineMenus.RegisterShortcuts();
+        Mosaic.App.Features.Shell.ShellMenus.Sections.Add(("engine", EngineMenus.PageCommands));  // shell's "…" menu
         FeatureMounts.Overlays.Add(("engine.page", model => new PageOverlayView(model)));
         FeatureMounts.Startup.Add(("engine", (model, window) =>
         {
