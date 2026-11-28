@@ -134,28 +134,13 @@ internal static class BuiltInPaletteActions
             });
         }
 
-        // Content blocker
-        if (model.Blocker.IsAvailable)
+        // Content blocker (its engine starts lazily: a hiccup there must not empty the palette)
+        try
         {
-            var on = model.Blocker.IsEnabled;
-            items.Add(new("blocker.toggle", on ? "Turn Off Content Blocker" : "Turn On Content Blocker", () => model.SetBlockerEnabled(!on))
-            {
-                Keywords = ["ads", "trackers", "adblock", "ublock", "shield"], Icon = on ? "shield.slash" : "shield",
-                Shortcut = Key(ShortcutCommands.ToggleBlocker),
-            });
-            if (tab is not null && isWebPage && ContentBlocker.SiteOfPage(tab.Url) is { } site)
-            {
-                var filtering = model.Blocker.IsFiltering(tab.Url);
-                items.Add(new("blocker.site", filtering ? $"Allow Ads on {site}" : $"Block Ads on {site}", () => model.SetBlocking(!filtering, tab))
-                {
-                    Keywords = ["blocker", "trackers", "exception", "allowlist"],
-                    Icon = filtering ? "shield.lefthalf.filled.slash" : "shield.lefthalf.filled",
-                });
-            }
-            items.Add(new("blocker.panel", "Show Blocker Panel", () => model.ShowBlocker = true)
-            {
-                Keywords = ["blocked", "ads", "trackers"], Icon = "shield.lefthalf.filled",
-            });
+            items.AddRange(BlockerActions(model, tab, isWebPage, Key));
+        }
+        catch (Exception)
+        {
         }
 
         // Extensions
@@ -194,6 +179,34 @@ internal static class BuiltInPaletteActions
             });
         }
         return items;
+    }
+
+    private static List<PaletteAction> BlockerActions(BrowserModel model, BrowserTab? tab, bool isWebPage, Func<string, KeyCombo?> Key)
+    {
+        var list = new List<PaletteAction>();
+        if (model.Blocker.IsAvailable)
+        {
+            var on = model.Blocker.IsEnabled;
+            list.Add(new("blocker.toggle", on ? "Turn Off Content Blocker" : "Turn On Content Blocker", () => model.SetBlockerEnabled(!on))
+            {
+                Keywords = ["ads", "trackers", "adblock", "ublock", "shield"], Icon = on ? "shield.slash" : "shield",
+                Shortcut = Key(ShortcutCommands.ToggleBlocker),
+            });
+            if (tab is not null && isWebPage && ContentBlocker.SiteOfPage(tab.Url) is { } site)
+            {
+                var filtering = model.Blocker.IsFiltering(tab.Url);
+                list.Add(new("blocker.site", filtering ? $"Allow Ads on {site}" : $"Block Ads on {site}", () => model.SetBlocking(!filtering, tab))
+                {
+                    Keywords = ["blocker", "trackers", "exception", "allowlist"],
+                    Icon = filtering ? "shield.lefthalf.filled.slash" : "shield.lefthalf.filled",
+                });
+            }
+            list.Add(new("blocker.panel", "Show Blocker Panel", () => model.ShowBlocker = true)
+            {
+                Keywords = ["blocked", "ads", "trackers"], Icon = "shield.lefthalf.filled",
+            });
+        }
+        return list;
     }
 
     private static IEnumerable<PaletteAction> ReaderSettingActions(ReaderMode reader)

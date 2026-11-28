@@ -5,6 +5,8 @@ using static Mosaic.Core.Tests.Productivity.ProductivityTestSupport;
 
 namespace Mosaic.Core.Tests.Productivity;
 
+/// <remarks>Shares the process-wide registries (palette, shortcut catalogue): runs apart from other collections.</remarks>
+[Collection(ProductivityStatics.Name)]
 public class PaletteModelTests
 {
     [Fact]
@@ -123,6 +125,10 @@ public class PaletteModelTests
         Assert.Equal("This page may not be an article", reader.Subtitle);
         palette.Query = "switch";
         Assert.Contains(palette.Results, a => a.Id == "engine.switch" && a.Title == "Switch Tab to Chromium");
+        // The blocker's engine starts lazily (privacy area): its entries follow whatever it reports now.
+        palette.Query = "blocker";
+        var shown = palette.Results.Any(a => a.Id == "blocker.toggle");
+        Assert.Equal(model.Blocker.IsAvailable, shown);
     });
 
     [Fact]

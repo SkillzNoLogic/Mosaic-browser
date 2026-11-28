@@ -6,6 +6,8 @@ using static Mosaic.Core.Tests.Productivity.ProductivityTestSupport;
 namespace Mosaic.Core.Tests.Productivity;
 
 /// <summary>The productivity area wired to the shell, tabs and library areas merged into win-next.</summary>
+/// <remarks>Shares the process-wide registries (palette, shortcut catalogue): runs apart from other collections.</remarks>
+[Collection(ProductivityStatics.Name)]
 public class IntegrationTests
 {
     [Fact]

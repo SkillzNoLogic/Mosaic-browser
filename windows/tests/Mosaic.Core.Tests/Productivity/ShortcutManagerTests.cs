@@ -6,6 +6,8 @@ using static Mosaic.Core.Tests.Productivity.ProductivityTestSupport;
 
 namespace Mosaic.Core.Tests.Productivity;
 
+/// <remarks>Shares the process-wide registries (palette, shortcut catalogue): runs apart from other collections.</remarks>
+[Collection(ProductivityStatics.Name)]
 public class ShortcutManagerTests
 {
     [Fact]
