@@ -188,7 +188,7 @@ public sealed class GeckoPasswordsIntegrationTests : IDisposable
         private const string Login = """
             <!doctype html><title>Login</title>
             <form id="f" method="post" action="/home">
-              <input type="email" id="u" name="email" autocomplete="username">
+              <input type="text" id="u" name="username" autocomplete="username">
               <input type="password" id="p" name="pw" autocomplete="current-password">
               <button>Sign in</button>
             </form>

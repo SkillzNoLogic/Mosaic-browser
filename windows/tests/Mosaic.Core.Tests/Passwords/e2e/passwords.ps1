@@ -65,7 +65,7 @@ function Fail([string]$what) { $script:results.Add("FAIL  $what"); Write-Host "F
 $loginPage = @'
 <!doctype html><html><head><meta charset="utf-8"><title>Login</title></head><body>
 <form id="f" method="post" action="/home">
-  <input type="email" id="u" name="email" autocomplete="username">
+  <input type="text" id="u" name="username" autocomplete="username">
   <input type="password" id="p" name="pw" autocomplete="current-password">
   <button>Sign in</button>
 </form>
@@ -189,6 +189,14 @@ function Test-Verify([string]$origin, [string]$user, [string]$password) {
 function Save-Shot([string]$name) {
     try { Invoke-Mosaic 'screenshot' (Join-Path $OutputDirectory "$name.png") | Out-Null } catch { Write-Host "  (screenshot $name failed: $_)" }
 }
+
+if (-not $GeckoExe) {
+    # As smoke.ps1: the engine bootstrap.ps1 installs, then a Firefox in Program Files.
+    foreach ($candidate in @((Join-Path $env:LOCALAPPDATA 'Mosaic\Engines\Firefox\firefox.exe'), (Join-Path $env:ProgramFiles 'Mozilla Firefox\firefox.exe'))) {
+        if (Test-Path -LiteralPath $candidate) { $GeckoExe = $candidate; break }
+    }
+}
+Write-Host "==> Mosaic $AppPath, Gecko $GeckoExe"
 
 $site = $null; $other = $null; $app = $null
 $savedDataDir = $env:MOSAIC_DATA_DIR; $savedGecko = $env:MOSAIC_GECKO_EXE
