@@ -250,6 +250,7 @@ internal sealed class ShellComponents(ShellRoot shell)
         settings.Click += (_, _) => Model.ShowSettings(SettingsCategory.Privacy);
         panel.Children.Add(settings);
         var flyout = new Flyout { Content = panel }.CoversPage("shell.blocker");
+        flyout.Closed += (_, _) => Model.ShowBlocker = false;
         var updating = false;
         enabled.Toggled += (_, _) => { if (!updating) Model.SetBlockerEnabled(enabled.IsOn); };
         site.Toggled += (_, _) =>
@@ -270,6 +271,7 @@ internal sealed class ShellComponents(ShellRoot shell)
         };
         var button = new Button { Content = grid, Width = m.Button, Height = m.Button, Flyout = flyout }
             .Subtle(Theme, Math.Clamp(Theme.CornerRadius, 4, 10));
+        shell.RegisterBlockerButton(button);
         return Bound(button, b =>
         {
             icon.Opacity = Model.BlockerShield == BlockerShield.Off ? 0.45 : 1;
@@ -378,6 +380,12 @@ internal sealed class ShellComponents(ShellRoot shell)
             search.Items.Add(item);
         }
         items.Add(search);
+        // Other areas' sections: the engine area's page commands (find, zoom, print, PDF, devtools…).
+        foreach (var section in ShellMenus.For(Model))
+        {
+            items.Add(new MenuFlyoutSeparator());
+            foreach (var item in section) items.Add(item);
+        }
         items.Add(new MenuFlyoutSeparator());
         items.Add(Item("Extensions", "puzzlepiece.extension", () => Model.ShowSettings(SettingsCategory.Extensions), "Ctrl+Shift+X"));
         items.Add(Item("Settings", "gearshape", () => Model.ShowSettings(), "Ctrl+,"));

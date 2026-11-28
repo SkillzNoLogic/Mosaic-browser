@@ -18,7 +18,12 @@ internal sealed class SettingsKit
 
     public SettingsKit(ShellTheme theme) => this.theme = theme;
 
-    public ScrollViewer Scroller() => new() { Content = Stack, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollMode = ScrollMode.Disabled };
+    public ScrollViewer Scroller()
+    {
+        var scroller = new ScrollViewer { Content = Stack, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollMode = ScrollMode.Disabled, IsTabStop = false };
+        AutomationProperties.SetName(scroller, "Settings page");
+        return scroller;
+    }
 
     public TextBlock Section(string title)
     {

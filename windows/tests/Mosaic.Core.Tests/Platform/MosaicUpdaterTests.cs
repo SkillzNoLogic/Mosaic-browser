@@ -33,6 +33,12 @@ internal sealed class LocalReleaseFeed : IDisposable
     public int Port { get; }
     public string LatestUrl => $"http://127.0.0.1:{Port}/latest";
     public string? LatestJson { get; set; }
+
+    /// <summary>Extra pages: the HTML for a request, or null for none.</summary>
+    public Func<HttpListenerRequest, string?>? Html { get; set; }
+
+    /// <summary>Drop every connection (a server that has gone away).</summary>
+    public bool Refuse { get; set; }
     public List<string> Requests { get; } = [];
 
     public string Add(string name, byte[] content)
@@ -84,8 +90,19 @@ internal sealed class LocalReleaseFeed : IDisposable
             }
             var path = Uri.UnescapeDataString(context.Request.Url!.AbsolutePath);
             lock (Requests) Requests.Add(path);
+            if (Refuse)
+            {
+                context.Response.Abort();
+                continue;
+            }
             byte[]? body = null;
-            if (path == "/latest" && LatestJson is { } json) body = Encoding.UTF8.GetBytes(json);
+            if (Html?.Invoke(context.Request) is { } html)
+            {
+                body = Encoding.UTF8.GetBytes(html);
+                context.Response.ContentType = "text/html; charset=utf-8";
+                context.Response.Headers["Cache-Control"] = "no-store";
+            }
+            else if (path == "/latest" && LatestJson is { } json) body = Encoding.UTF8.GetBytes(json);
             else if (path.StartsWith("/files/", StringComparison.Ordinal))
             {
                 lock (files) files.TryGetValue(path["/files/".Length..], out body);

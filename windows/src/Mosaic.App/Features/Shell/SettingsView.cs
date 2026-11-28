@@ -67,7 +67,8 @@ internal sealed class SettingsView : Grid
         list.TabFocusNavigation = KeyboardNavigationMode.Once;
         AutomationProperties.SetName(list, "Settings categories");
         AutomationProperties.SetLandmarkType(list, AutomationLandmarkType.Navigation);
-        var scroller = new ScrollViewer { Content = list, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        var scroller = new ScrollViewer { Content = list, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, IsTabStop = false };
+        AutomationProperties.SetName(scroller, "Settings categories");
         SetRow(scroller, 1);
         side.Children.Add(scroller);
         Children.Add(side);

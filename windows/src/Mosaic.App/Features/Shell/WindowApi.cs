@@ -36,6 +36,14 @@ internal sealed class WindowApi(Window window)
         return true;
     }
 
+    /// <summary>A page is in full screen (requestFullscreen): only the page shows.</summary>
+    public bool IsPageFullScreen => main?.IsPageFullScreen ?? false;
+
+    public void OnPageFullScreenChanged(Action handler)
+    {
+        if (main is not null) main.PageFullScreenChanged += handler;
+    }
+
     /// <summary>Raised when the window's effective material changes.</summary>
     public void OnMaterialChanged(Action handler)
     {
