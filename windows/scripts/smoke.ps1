@@ -569,6 +569,13 @@ function Save-EventLog {
             $text = ($events | Format-List TimeCreated, ProviderName, Id, Message | Out-String -Width 4096)
             Write-TextFile (Join-Path $OutputDirectory 'events.txt') $text
             Write-Host "    $($events.Count) error event(s) saved to events.txt"
+            # A crash of Mosaic itself, even after it answered "quit", is a failure.
+            $crashes = @($events | Where-Object { $_.ProviderName -eq 'Application Error' -and $_.Message -match 'Faulting application name: Mosaic\.exe' })
+            foreach ($crash in $crashes) {
+                $module = if ($crash.Message -match 'Faulting module name: ([^,\r\n]+)') { $Matches[1] } else { '?' }
+                $code = if ($crash.Message -match 'Exception code: (0x[0-9a-fA-F]+)') { $Matches[1] } else { '?' }
+                $script:SoftFailures += "Mosaic.exe crashed ($code in $module); see events.txt"
+            }
         }
     }
     catch {
