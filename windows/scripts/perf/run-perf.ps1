@@ -152,7 +152,11 @@ $pageUrl = Get-PerfPageUrl $server 1
 # ---- start-up ----------------------------------------------------------------------------------
 
 function Invoke-StartupLaunch {
-    param([string]$Name, [int]$Iteration, [string]$DataDirectory, [switch]$Cold)
+    # -PassAddress gives the test page on the command line (first run). Otherwise the page comes
+    # back through session restore (the seed launch left it open), and if it does not, it is
+    # asked for with "navigate", which replaces the page in the tab: either way every launch of
+    # a scenario starts with the same single tab, instead of one more each time.
+    param([string]$Name, [int]$Iteration, [string]$DataDirectory, [switch]$Cold, [switch]$PassAddress)
     $run = [ordered]@{ kind = 'startup'; scenario = $Name; iteration = $Iteration }
     $marks = [ordered]@{}
     $source = $null
@@ -161,8 +165,10 @@ function Invoke-StartupLaunch {
         $run['fileCachePurged'] = ($null -eq $problem)
         if ($problem) { Add-Note "The file cache could not be emptied, so 'cold' launches ran with it warm: $problem" }
     }
+    $extra = @()
+    if ($PassAddress) { $extra = @($pageUrl) }
     $launch = Start-PerfMosaic -AppPath $AppPath -DataDirectory $DataDirectory -GeckoExe $GeckoExe `
-        -TraceFile (Join-Path $traces "$Name-$Iteration.json") -ExtraArguments @($pageUrl)
+        -TraceFile (Join-Path $traces "$Name-$Iteration.json") -ExtraArguments $extra
     try {
         $run['windowShownMs'] = Wait-PerfWindow $launch 60
         if ($null -eq $run['windowShownMs']) { Add-Note "No window was shown within 60 s ($Name $Iteration)." }
@@ -183,8 +189,10 @@ function Invoke-StartupLaunch {
         if ($automation) { $wait = 3 }
         $navigateSentMs = $null
         $externalLoadedMs = $null
-        if (Wait-PerfMark $launch @('firstNavigationStarted') $wait) { $source = 'commandLine' }
-        elseif ($automation -and (Test-PerfPageLoaded (Get-PerfState $launch) $server.Base 1)) { $source = 'commandLine' }
+        $byItself = 'sessionRestore'
+        if ($PassAddress) { $byItself = 'commandLine' }
+        if (Wait-PerfMark $launch @('firstNavigationStarted') $wait) { $source = $byItself }
+        elseif ($automation -and (Test-PerfPageLoaded (Get-PerfState $launch) $server.Base 1)) { $source = $byItself }
         elseif ($automation) {
             $navigateSentMs = Get-PerfSinceStart $launch
             Invoke-PerfCommand -Do 'navigate' -Value $pageUrl | Out-Null
@@ -228,7 +236,7 @@ function Invoke-StartupLaunch {
             $run['pageLoadMs'] = [Math]::Round($externalLoadedMs - $navigateSentMs, 1)
             $run['pageLoadMeasured'] = 'outside'
         }
-        if ($source -eq 'commandLine') {
+        if ($source -eq 'commandLine' -or $source -eq 'sessionRestore') {
             if ($null -ne $completed) { $run['firstPageMs'] = $completed }
             elseif ($null -ne $externalLoadedMs) { $run['firstPageMs'] = [Math]::Round($externalLoadedMs, 1); $run['firstPageMeasured'] = 'outside' }
         }
@@ -302,7 +310,7 @@ try {
         Write-Host '==> Start-up'
         for ($i = 1; $i -le $FirstRunIterations; $i++) {
             $directory = Join-Path $dataRoot "first-$i"
-            Invoke-Launch 'firstRun' $i { Invoke-StartupLaunch -Name 'firstRun' -Iteration $i -DataDirectory $directory }
+            Invoke-Launch 'firstRun' $i { Invoke-StartupLaunch -Name 'firstRun' -Iteration $i -DataDirectory $directory -PassAddress }
             Remove-PerfData $directory
         }
         if ($ColdIterations + $WarmIterations -gt 0) {
