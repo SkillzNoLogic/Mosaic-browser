@@ -156,6 +156,14 @@ function Wait-Title {
     }
 }
 
+function Set-Engine {
+    # The platform area's safe switch keeps the page in the old engine until the new one has
+    # loaded it, so wait for the selected tab itself to be on the engine before navigating.
+    param([string]$Engine)
+    Invoke-Mosaic -Do 'engine' -Value $Engine | Out-Null
+    $null = Wait-For "the selected tab on $Engine" { param($s) $t = Get-SelectedTab $s; $t -and $t.engine -eq $Engine -and -not $t.loading } 60
+}
+
 function Check {
     param([string]$Name, [scriptblock]$Body, [switch]$Informational)
     Write-Host "==> $Name"
@@ -227,7 +235,7 @@ try {
 
     foreach ($engine in @('chromium', 'gecko')) {
         Check "cosmetic filtering hides both decoys ($engine)" {
-            Invoke-Mosaic -Do 'engine' -Value $engine | Out-Null
+            Set-Engine $engine
             Invoke-Mosaic -Do 'navigate' -Value "$base/cosmetic?$engine" | Out-Null
             $state = Wait-Title 'cosmetic:' $engine
             $title = (Get-SelectedTab $state).title
@@ -246,7 +254,7 @@ try {
     }
 
     Check 'the shield''s flyout shows the dashboard' -Informational {
-        Invoke-Mosaic -Do 'engine' -Value 'chromium' | Out-Null
+        Set-Engine 'chromium'
         Invoke-Mosaic -Do 'navigate' -Value "$base/cosmetic?flyout" | Out-Null
         $null = Wait-Title 'cosmetic:' 'chromium'
         Invoke-Mosaic -Do 'showBlocker' -Value 'true' | Out-Null
@@ -259,7 +267,7 @@ try {
         Check "tracking parameters are stripped before the request ($engine)" -Informational:($engine -eq 'gecko') {
             Invoke-Mosaic -Do 'privacy.set' -Value 'strip=on' | Out-Null
             $marker = [guid]::NewGuid().ToString('N').Substring(0, 8)
-            Invoke-Mosaic -Do 'engine' -Value $engine | Out-Null
+            Set-Engine $engine
             Invoke-Mosaic -Do 'navigate' -Value "$base/echo?id=$marker&utm_source=ci&fbclid=abc&gclid=x" | Out-Null
             $null = Wait-Title 'echo' $engine
             $seen = @($server.Requests() | Where-Object { $_ -like "*$marker*" })
@@ -274,7 +282,7 @@ try {
         Invoke-Mosaic -Do 'privacy.set' -Value 'httpsOnly=on' | Out-Null
         $rewrite = (Invoke-Mosaic -Do 'privacy.rewrite' -Value 'http://example.com/?utm_source=x').result.url
         Assert-That ($rewrite -eq 'https://example.com/') "rewrite gave $rewrite"
-        Invoke-Mosaic -Do 'engine' -Value 'chromium' | Out-Null
+        Set-Engine 'chromium'
         Invoke-Mosaic -Do 'navigate' -Value 'http://example.com/' | Out-Null
         $state = Wait-For 'example.com over https' { param($s) $t = Get-SelectedTab $s; $t -and ([string]$t.url).StartsWith('https://example.com') -and -not $t.loading } 60
         $index = [array]::IndexOf(@($state.tabs), (Get-SelectedTab $state))
@@ -312,7 +320,7 @@ try {
         Assert-That (@($cookies.private).Count -eq 0) 'private cookies outlived the last private tab'
         $onDisk = @(Get-ChildItem -LiteralPath $dataDirectory -Recurse -File -ErrorAction SilentlyContinue |
             Where-Object { $_.Length -lt 50MB } | Select-String -SimpleMatch -Pattern 'cosmetic?private' -List -ErrorAction SilentlyContinue)
-        Assert-That ($onDisk.Count -eq 0) "the private page's address is on disk: $($onDisk.Path -join ', ')"
+        if ($onDisk.Count -gt 0) { throw "the private page's address is on disk: $(($onDisk | ForEach-Object { $_.Path }) -join ', ')" }
         "notice: $($after.notice); default-profile cookies named mosaic-privacy: $($leaked.Count) (from the normal tabs)"
     }
 
