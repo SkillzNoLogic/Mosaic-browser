@@ -58,6 +58,7 @@ public sealed class TabsOverlay : Grid
     {
         if (attached || XamlRoot is null) return;
         attached = true;
+        TabsViewState.Overlays++;
         root = XamlRoot;
         root.Changed += RootChanged;
         model.PropertyChanged += ModelChanged;
@@ -72,6 +73,7 @@ public sealed class TabsOverlay : Grid
     {
         if (!attached) return;
         attached = false;
+        TabsViewState.Overlays--;
         if (root is not null) root.Changed -= RootChanged;
         model.PropertyChanged -= ModelChanged;
         model.TabSearchFocusRequested -= FocusSearch;
@@ -111,6 +113,9 @@ public sealed class TabsOverlay : Grid
         duplicatePopup.IsOpen = model.DuplicateOffer is not null;
         crashPopup.IsOpen = model.OffersCrashRecovery;
         if (searching && !wasSearching && model.AllowsFocusChanges) FocusSearch();
+        TabsViewState.SearchOpen = searchPopup.IsOpen;
+        TabsViewState.DuplicateNoticeOpen = duplicatePopup.IsOpen;
+        TabsViewState.CrashBannerOpen = crashPopup.IsOpen;
     }
 
     private void FocusSearch()

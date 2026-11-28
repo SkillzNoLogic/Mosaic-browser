@@ -63,6 +63,7 @@ public sealed class VerticalTabList : UserControl
     {
         if (attached) return;
         attached = true;
+        TabsViewState.VerticalTabLists++;
         model.TabOrganizationChanged += QueueRebuild;
         model.VisibleTabs.CollectionChanged += VisibleTabsChanged;
         model.PropertyChanged += ModelChanged;
@@ -73,6 +74,7 @@ public sealed class VerticalTabList : UserControl
     {
         if (!attached) return;
         attached = false;
+        TabsViewState.VerticalTabLists--;
         model.TabOrganizationChanged -= QueueRebuild;
         model.VisibleTabs.CollectionChanged -= VisibleTabsChanged;
         model.PropertyChanged -= ModelChanged;
@@ -126,6 +128,9 @@ public sealed class VerticalTabList : UserControl
             }
         }
         pinned.Visibility = pinned.Children.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        TabsViewState.VerticalPinnedTiles = pinned.Children.Count;
+        TabsViewState.VerticalGroupHeaders = list.Children.Count(c => c is Button { Tag: "group" });
+        TabsViewState.VerticalTabRows = list.Children.Count - TabsViewState.VerticalGroupHeaders;
     }
 
     // ---- Tabs ----
@@ -252,6 +257,7 @@ public sealed class VerticalTabList : UserControl
         chevron.VerticalAlignment = VerticalAlignment.Center;
         var header = RowButton(Row(swatch, name, chevron, null));
         header.MinHeight = 28;
+        header.Tag = "group";
         AutomationProperties.SetName(header, $"Group {group.DisplayName}, {TabsStyle.Plural(count, "tab", "tabs")}, {(group.IsCollapsed ? "collapsed" : "expanded")}");
         ToolTipService.SetToolTip(header, group.IsCollapsed ? "Expand group" : "Collapse group");
         header.Click += (_, _) => model.ToggleGroupCollapsed(group.Id);

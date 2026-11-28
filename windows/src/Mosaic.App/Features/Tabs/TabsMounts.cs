@@ -76,6 +76,7 @@ internal static class TabsMounts
     private static void Start(BrowserModel model, Window window)
     {
         TabsAutomation.Register();
+        AutomationRegistry.RegisterState("tabsViews", _ => TabsViewState.Json());
         AutomationRegistry.Register((m, command, value, output) =>
             command == "renderTabsView" ? RenderAsync(m, window, value, output) : Task.FromResult<AutomationReply?>(null));
         _ = StartTabsAsync(model);

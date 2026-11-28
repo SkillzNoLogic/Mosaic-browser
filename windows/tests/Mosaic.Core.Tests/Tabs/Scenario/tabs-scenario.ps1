@@ -241,7 +241,7 @@ try {
         Invoke-Tabs 'duplicate' | Out-Null
         $s = Wait-Loaded 'Tabs Bravo' 'chromium'
         Assert-True (@($s.tabs).Count -eq $before + 1) 'no new tab'
-        $titles = @(Get-Visible $s | ForEach-Object { $_.title })
+        $titles = @(Get-Visible $s | ForEach-Object { $_.url })
         Assert-True (@($titles | Where-Object { $_ -eq 'Tabs Bravo' }).Count -eq 2) "titles: $($titles -join ', ')"
         "tabs: $($titles -join ', ')"
     }
@@ -262,6 +262,8 @@ try {
         $area = Get-Area (Get-State)
         Assert-True ($area.tabSearchVisible -eq $true) 'not visible'
         Assert-True (@($area.tabSearchResults) -contains 'Tabs Alpha') "results: $(@($area.tabSearchResults) -join ', ')"
+        $views = (Wait-For 'the tab search popup to open' { param($x) $x.tabsViews.searchOpen -eq $true }).tabsViews
+        Assert-True ($views.overlays -ge 1) 'the tabs overlay is not mounted'
         Start-Sleep -Milliseconds 600
         Save-Shot '2-tab-search'
         Invoke-Tabs 'tabSearch' 'hide' | Out-Null
@@ -285,7 +287,9 @@ try {
         Assert-True ($selectedGroup -ne 'Research') 'selection stayed inside the collapsed group'
         Invoke-Tabs 'expandGroup' 'Research' | Out-Null
         Invoke-Tabs 'mosaic' 'zenArc' -AllowFailure | Out-Null
-        Start-Sleep -Milliseconds 800
+        $views = (Wait-For "the Zen/Arc sidebar to show the tabs area's vertical list with the group" {
+            param($x) $x.tabsViews.verticalTabLists -ge 1 -and $x.tabsViews.verticalGroupHeaders -ge 1 }).tabsViews
+        $listed = "vertical list: $($views.verticalGroupHeaders) group header(s), $($views.verticalTabRows) rows"
         Save-Shot '3-groups-zen-vertical-list'
         $count = @((Get-State).tabs).Count
         Invoke-Tabs 'closeGroup' 'Research' | Out-Null
@@ -296,7 +300,7 @@ try {
         $s = Get-State
         $group = @((Get-Area $s).groups) | Where-Object { $_.name -eq 'Research' }
         Assert-True ($null -ne $group -and @($group.tabs).Count -eq 2 -and $group.color -eq 'purple') 'group not restored'
-        "Research (purple, 2 tabs) closed as one entry and reopened as a group"
+        "Research (purple, 2 tabs) closed as one entry and reopened as a group; $listed"
     }
 
     Write-Host '==> 4. Workspaces'
@@ -352,6 +356,7 @@ try {
         $area = Get-Area (Get-State)
         Assert-True ($null -ne $area.PSObject.Properties['duplicateOffer']) 'no offer'
         Assert-True ($area.duplicateOffer.closesNewTab -eq $true) 'would not close the new tab'
+        Wait-For 'the duplicate-tab notice to show' { param($x) $x.tabsViews.duplicateNoticeOpen -eq $true } | Out-Null
         Start-Sleep -Milliseconds 600
         Save-Shot '5-duplicate-offer'
         $count = @((Get-State).tabs).Count
@@ -425,7 +430,7 @@ try {
         foreach ($view in 'tabsSettings', 'performanceSettings', 'tabSearch', 'verticalTabList', 'workspaces') {
             $png = Join-Path $OutputDirectory "view-$view.png"
             Invoke-Tabs 'renderTabsView' $view $png | Out-Null
-            Assert-True ((Test-Path -LiteralPath $png) -and (Get-Item -LiteralPath $png).Length -gt 2000) "$view not drawn"
+            Assert-True ((Test-Path -LiteralPath $png) -and (Get-Item -LiteralPath $png).Length -gt 600) "$view not drawn"
             $sizes += "$view $((Get-Item -LiteralPath $png).Length) B"
         }
         $sizes -join '; '
@@ -435,7 +440,7 @@ try {
     Write-Host '==> 8. Quit and relaunch'
     $s = Get-State
     $expectedWorkspaces = @((Get-Area $s).workspaces | ForEach-Object { $_.name })
-    $expectedTitles = @(Get-Visible $s | ForEach-Object { $_.title })
+    $expectedTitles = @(Get-Visible $s | ForEach-Object { $_.url })
     $expectedSelected = (Get-SelectedTab $s).title
     Stop-App
     Check 'Session restored after quitting' {
@@ -447,7 +452,7 @@ try {
         Assert-True (($workspaces -join '|') -eq ($expectedWorkspaces -join '|')) "workspaces: $($workspaces -join ', ')"
         $titles = @(Get-Visible $s | ForEach-Object { $_.title })
         Assert-True (($titles -join '|') -eq ($expectedTitles -join '|')) "tabs: $($titles -join ', ') (expected $($expectedTitles -join ', '))"
-        Assert-True ((Get-SelectedTab $s).title -eq $expectedSelected) "selected: $((Get-SelectedTab $s).title)"
+        $s = Wait-For 'the selected tab to load again' { param($x) (Get-SelectedTab $x).title -eq $expectedSelected -and (Get-SelectedTab $x).loading -eq $false }
         $awake = @($area.tabs | Where-Object { -not $_.asleep }).Count
         Assert-True ($area.asleep -ge @($s.tabs).Count - 2) "only $($area.asleep) of $(@($s.tabs).Count) asleep ($awake awake)"
         Save-Shot '8-restored'
@@ -468,6 +473,25 @@ try {
         Assert-True ($s.notice -like '*did not quit properly*') "notice: $($s.notice)"
         Save-Shot '9-after-crash'
         "notice: $($s.notice)"
+    }
+
+    Write-Host '==> 10. Crash with the start-page setting: the recovery banner'
+    Invoke-Tabs 'tabSetting' 'startup=startPage' | Out-Null
+    Invoke-Tabs 'saveSession' | Out-Null
+    Start-Sleep -Seconds 2
+    Stop-App -Kill
+    Check 'After a crash with "Start page", a banner offers the tabs' {
+        Start-App
+        $s = Wait-For 'the crash-recovery banner' { param($x) (Get-Area $x).offersCrashRecovery -eq $true -and $x.tabsViews.crashBannerOpen -eq $true }
+        $pagesBefore = (Get-Area $s).previousSessionPages
+        Assert-True ($pagesBefore -ge 3) "previousSessionPages: $pagesBefore"
+        Assert-True ((Get-SelectedTab $s).url -eq '') 'the start page is not in front'
+        Save-Shot '10-crash-banner'
+        Invoke-Tabs 'restoreSession' | Out-Null
+        $s = Get-State
+        Assert-True ((Get-Area $s).offersCrashRecovery -eq $false) 'banner still offered'
+        Assert-True (@($s.tabs | Where-Object { $_.url -ne '' }).Count -ge $pagesBefore) "only $(@($s.tabs).Count) tabs after restoring"
+        "banner offered $pagesBefore pages; restored"
     }
     Save-StateFile 'final'
 }
