@@ -219,36 +219,51 @@ internal sealed class WebView2Downloads(
     private async Task FetchWithHelperAsync(string url)
     {
         await helperTurn.WaitAsync();
-        CoreWebView2Controller? controller = null;
-        HelperJob? job = null;
         try
         {
-            Trace($"helper: fetching {url} (environment {(environment is null ? "not yet known" : "known")})");
-            controller = await CreateHelperAsync();
-            Trace($"helper: {(controller is null ? "unavailable" : "ready")}");
-            if (controller is null)
+            // A helper that never answers (seen once on an ARM64 runner, with a fresh profile)
+            // gets one more try with a new helper before Gecko takes the download.
+            for (var attempt = 1; attempt <= 2; attempt++)
             {
-                manager.ChromiumStartFailed(url);
-                return;
+                var outcome = await TryHelperAsync(url, attempt);
+                if (outcome == true) return;
+                if (outcome == false) break;
             }
-            job = new HelperJob(url);
-            helperJob = job;
-            controller.CoreWebView2.Navigate(url);
-            var finished = await Task.WhenAny(job.Outcome.Task, Task.Delay(HelperPatience));
-            var started = finished == job.Outcome.Task && job.Outcome.Task.Result;
-            Trace($"helper: {url} {(started ? "is a file" : finished == job.Outcome.Task ? "is a page" : "did not answer")}");
-            // A URL that is a page (not a file), or that never answered, is downloaded by Gecko.
-            if (!started) manager.ChromiumStartFailed(url);
-        }
-        catch (Exception error)
-        {
-            Trace($"helper: {url} failed: {error.Message}");
             manager.ChromiumStartFailed(url);
         }
         finally
         {
-            helperJob = null;
             helperTurn.Release();
+        }
+    }
+
+    /// <summary>True: a download started; false: the URL is a page; null: no answer.</summary>
+    private async Task<bool?> TryHelperAsync(string url, int attempt)
+    {
+        CoreWebView2Controller? controller = null;
+        HelperJob? job = null;
+        try
+        {
+            Trace($"helper: fetching {url}, try {attempt} (environment {(environment is null ? "not yet known" : "known")})");
+            controller = await CreateHelperAsync();
+            Trace($"helper: {(controller is null ? "unavailable" : "ready")}");
+            if (controller is null) return false;
+            job = new HelperJob(url);
+            helperJob = job;
+            controller.CoreWebView2.Navigate(url);
+            var finished = await Task.WhenAny(job.Outcome.Task, Task.Delay(HelperPatience));
+            bool? result = finished == job.Outcome.Task ? job.Outcome.Task.Result : null;
+            Trace($"helper: {url} {(result == true ? "is a file" : result == false ? "is a page" : "did not answer")}");
+            return result;
+        }
+        catch (Exception error)
+        {
+            Trace($"helper: {url} failed: {error.Message}");
+            return false;
+        }
+        finally
+        {
+            helperJob = null;
             if (controller is not null) _ = CloseWhenDoneAsync(controller, job?.Download);
         }
     }
@@ -287,8 +302,10 @@ internal sealed class WebView2Downloads(
             controller.IsVisible = false;
             controller.CoreWebView2.Settings.AreDefaultScriptDialogsEnabled = false;
             controller.CoreWebView2.NewWindowRequested += (_, args) => args.Handled = true;
+            controller.CoreWebView2.NavigationStarting += (_, args) => Safely(() => Trace($"helper: navigation starting {args.Uri}"));
             controller.CoreWebView2.NavigationCompleted += (sender, args) =>
             {
+                Safely(() => Trace($"helper: navigation completed success={args.IsSuccess} status={args.HttpStatusCode} error={args.WebErrorStatus}"));
                 // A page that loaded (rather than a file) is not a download. WebView2 can report a navigation that became a download as successful, and
                 // DownloadStarting may come just after; only a page that stays a page counts.
                 if (!args.IsSuccess || helperJob is not { } job) return;
