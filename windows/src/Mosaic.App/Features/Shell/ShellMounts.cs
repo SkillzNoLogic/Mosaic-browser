@@ -74,6 +74,7 @@ internal static class ShellMounts
         return OnUiThread(root, () => new JsonObject
         {
             ["rendered"] = root.IsLoaded,
+            ["visibleTheme"] = root.ActualTheme.ToString(),
             ["rebuilds"] = root.RebuildCount,
             ["theme"] = root.IsDark ? "dark" : "light",
             ["backdrop"] = root.BackdropKind,

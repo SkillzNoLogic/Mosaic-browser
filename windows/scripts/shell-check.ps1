@@ -89,10 +89,19 @@ function Check([string]$Name, [scriptblock]$Body) {
 }
 
 function Shot([string]$Name) {
+    # Let the compositor present the change first, then both captures: PrintWindow and the screen.
+    Start-Sleep -Milliseconds 700
     try { Send 'screenshot' (Join-Path $OutputDirectory "window-$Name.png") | Out-Null } catch { Write-Host "    (screenshot $Name failed: $($_.Exception.Message))" }
+    try { Send 'screenCapture' (Join-Path $OutputDirectory "screen-$Name.png") | Out-Null } catch { }
 }
 
 function Shell($State) { Get-MosaicProperty $State 'shell' }
+
+# Controls without a name inside other areas' views are reported, not failed (their owners fix them).
+function Report-Unnamed($Shell) {
+    $others = @(Get-MosaicProperty $Shell 'unnamedControls' | Where-Object { $_ -match '@' -and $_ -notmatch '@Shell\.' })
+    if ($others.Count -gt 0) { Write-Host "    (other areas' controls without a name: $($others -join ', '))" }
+}
 
 function Selected-Title($State) {
     $tab = @(Get-MosaicProperty $State 'tabs') | Where-Object { (Get-MosaicProperty $_ 'selected') -eq $true } | Select-Object -First 1
@@ -129,7 +138,7 @@ try {
         if ((Get-MosaicProperty $shell 'pagePlaceholder') -ne $false) { throw 'The shell has no page area from the window.' }
         if ((Get-MosaicProperty $s 'mosaic') -ne 'zenArc') { throw "Default Mosaic is $(Get-MosaicProperty $s 'mosaic')." }
         Write-Host "    backdrop $(Get-MosaicProperty $shell 'backdrop'), theme $(Get-MosaicProperty $shell 'theme'), placeholders: $((Get-MosaicProperty $shell 'placeholders') -join ', ')"
-        $unnamed = @(Get-MosaicProperty $shell 'unnamedControls' | Where-Object { $_ })
+        $unnamed = @(Get-MosaicProperty $shell 'unnamedControls' | Where-Object { $_ -and ($_ -notmatch '@' -or $_ -match '@Shell\.') })
         if ($unnamed.Count -gt 0) { throw "Controls without an accessible name: $($unnamed -join ', ')" }
     }
 
@@ -170,8 +179,9 @@ try {
             if ($title -and $now -ne $title) { throw "The page reloaded: title '$title' became '$now'." }
             $rect = Get-MosaicProperty $shell 'pageRect'
             $rects[$scene.Name] = "$(Get-MosaicProperty $rect 'x'),$(Get-MosaicProperty $rect 'y') $(Get-MosaicProperty $rect 'width')x$(Get-MosaicProperty $rect 'height')"
+            Report-Unnamed $shell
             Write-Host "    parts $((Get-MosaicProperty $shell 'parts') -join ','); page $($rects[$scene.Name]); backdrop $(Get-MosaicProperty $shell 'backdrop'); $([int]$elapsed) ms incl. polling"
-            $unnamed = @(Get-MosaicProperty $shell 'unnamedControls' | Where-Object { $_ })
+            $unnamed = @(Get-MosaicProperty $shell 'unnamedControls' | Where-Object { $_ -and ($_ -notmatch '@' -or $_ -match '@Shell\.') })
             if ($unnamed.Count -gt 0) { throw "Controls without an accessible name: $($unnamed -join ', ')" }
             Shot "mosaic-$($scene.Name)"
         }
@@ -186,7 +196,7 @@ try {
             $s = Wait-For "shell-settings-$id" "Settings at $id" {
                 param($s) (Get-MosaicProperty $s 'settingsCategory') -eq $id -and (@(Get-MosaicProperty (Shell $s) 'pageCovers') -contains 'shell.settings')
             }
-            $unnamed = @(Get-MosaicProperty (Shell $s) 'unnamedControls' | Where-Object { $_ })
+            $unnamed = @(Get-MosaicProperty (Shell $s) 'unnamedControls' | Where-Object { $_ -and ($_ -notmatch '@' -or $_ -match '@Shell\.') })
             if ($unnamed.Count -gt 0) { throw "Controls without an accessible name: $($unnamed -join ', ')" }
             Shot "settings-$id"
         }

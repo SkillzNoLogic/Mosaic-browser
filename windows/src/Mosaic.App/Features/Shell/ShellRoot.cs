@@ -614,6 +614,13 @@ public sealed class ShellRoot : Grid
 
     private void OnModelChanged(object? sender, PropertyChangedEventArgs e)
     {
+        // The model is meant to change on the UI thread; if something changes it elsewhere,
+        // the shell still only touches its views there.
+        if (!DispatcherQueue.HasThreadAccess)
+        {
+            DispatcherQueue.TryEnqueue(() => OnModelChanged(sender, e));
+            return;
+        }
         switch (e.PropertyName)
         {
             case nameof(BrowserModel.SettingsPage):
@@ -825,6 +832,11 @@ public sealed class ShellRoot : Grid
     private void FocusAddressField()
     {
         if (!Model.AllowsFocusChanges) return;
+        if (!DispatcherQueue.HasThreadAccess)
+        {
+            DispatcherQueue.TryEnqueue(FocusAddressField);
+            return;
+        }
         foreach (var reference in addressFields)
         {
             if (reference.TryGetTarget(out var field) && field.IsShown)
@@ -856,7 +868,7 @@ public sealed class ShellRoot : Grid
                         var peer = FrameworkElementAutomationPeer.FromElement(control) ?? FrameworkElementAutomationPeer.CreatePeerForElement(control);
                         name = peer?.GetName();
                     }
-                    if (string.IsNullOrWhiteSpace(name)) result.Add(control.GetType().Name);
+                    if (string.IsNullOrWhiteSpace(name)) result.Add(control.GetType().Name + Owner(control));
                     if (control is not (ContentControl or UserControl)) continue;
                 }
                 Walk(child);
@@ -864,6 +876,20 @@ public sealed class ShellRoot : Grid
         }
         Walk(this);
         return result;
+    }
+
+    /// <summary>"@Area.View" for a control inside another area's view (so a report names its owner).</summary>
+    private static string Owner(DependencyObject element)
+    {
+        for (var e = VisualTreeHelper.GetParent(element); e is not null; e = VisualTreeHelper.GetParent(e))
+        {
+            var ns = e.GetType().Namespace ?? "";
+            if (ns.StartsWith("Mosaic.App.Features.", StringComparison.Ordinal))
+            {
+                return "@" + ns["Mosaic.App.Features.".Length..] + "." + e.GetType().Name;
+            }
+        }
+        return "";
     }
 
     internal Rect Bounds(FrameworkElement element) =>
