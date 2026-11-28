@@ -50,13 +50,24 @@ public sealed class TabsOverlay : Grid
         duplicatePopup.Child = DuplicateNotice();
         crashPopup.Child = CrashBanner();
 
-        Loaded += (_, _) => Attach();
+        TabsViewState.OverlaysCreated++;
+        Loaded += (_, _) =>
+        {
+            TabsViewState.OverlayLoadedEvents++;
+            Attach();
+        };
         Unloaded += (_, _) => Detach();
     }
 
     private void Attach()
     {
-        if (attached || XamlRoot is null) return;
+        if (attached) return;
+        if (XamlRoot is null)
+        {
+            // Not in a XamlRoot yet (possible inside a collapsed host): try again shortly.
+            DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => { if (IsLoaded) Attach(); });
+            return;
+        }
         attached = true;
         TabsViewState.Overlays++;
         root = XamlRoot;
@@ -95,6 +106,18 @@ public sealed class TabsOverlay : Grid
     }
 
     private void Update()
+    {
+        try
+        {
+            UpdateCore();
+        }
+        catch (Exception error)
+        {
+            TabsViewState.Fail("overlay", error);
+        }
+    }
+
+    private void UpdateCore()
     {
         if (!attached) return;
         var searching = model.IsTabSearchVisible;

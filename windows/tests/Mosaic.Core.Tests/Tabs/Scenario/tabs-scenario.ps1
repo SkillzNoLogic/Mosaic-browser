@@ -241,7 +241,7 @@ try {
         Invoke-Tabs 'duplicate' | Out-Null
         $s = Wait-Loaded 'Tabs Bravo' 'chromium'
         Assert-True (@($s.tabs).Count -eq $before + 1) 'no new tab'
-        $titles = @(Get-Visible $s | ForEach-Object { $_.url })
+        $titles = @(Get-Visible $s | ForEach-Object { $_.title })
         Assert-True (@($titles | Where-Object { $_ -eq 'Tabs Bravo' }).Count -eq 2) "titles: $($titles -join ', ')"
         "tabs: $($titles -join ', ')"
     }
@@ -450,7 +450,7 @@ try {
         Assert-True ($area.previousRun -eq 'clean') "previousRun: $($area.previousRun)"
         $workspaces = @($area.workspaces | ForEach-Object { $_.name })
         Assert-True (($workspaces -join '|') -eq ($expectedWorkspaces -join '|')) "workspaces: $($workspaces -join ', ')"
-        $titles = @(Get-Visible $s | ForEach-Object { $_.title })
+        $titles = @(Get-Visible $s | ForEach-Object { $_.url })
         Assert-True (($titles -join '|') -eq ($expectedTitles -join '|')) "tabs: $($titles -join ', ') (expected $($expectedTitles -join ', '))"
         $s = Wait-For 'the selected tab to load again' { param($x) (Get-SelectedTab $x).title -eq $expectedSelected -and (Get-SelectedTab $x).loading -eq $false }
         $awake = @($area.tabs | Where-Object { -not $_.asleep }).Count

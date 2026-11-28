@@ -53,7 +53,15 @@ public sealed class VerticalTabList : UserControl
         content.Children.Add(pinned);
         content.Children.Add(list);
         content.Children.Add(newTab);
-        Content = new ScrollViewer { Content = content, HorizontalScrollMode = ScrollMode.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        // Scroll bar Disabled (not just the scroll mode) so the content gets the list's width.
+        Content = new ScrollViewer
+        {
+            Content = content,
+            HorizontalScrollMode = ScrollMode.Disabled,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+        };
+        TabsViewState.VerticalTabListsCreated++;
 
         Loaded += (_, _) => Attach();
         Unloaded += (_, _) => Detach();
@@ -111,6 +119,18 @@ public sealed class VerticalTabList : UserControl
     }
 
     private void Rebuild()
+    {
+        try
+        {
+            RebuildCore();
+        }
+        catch (Exception error)
+        {
+            TabsViewState.Fail("verticalTabList", error);
+        }
+    }
+
+    private void RebuildCore()
     {
         Release();
         pinned.Children.Clear();
