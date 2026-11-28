@@ -210,6 +210,7 @@ public class PaletteIntegrationTests
         var model = fixture.Model;
         await model.Productivity.StartAsync();
         Mosaic.Core.Shell.SettingsCategory? opened = null;
+        var shellOpener = ProductivityIntegration.OpenSettings;
         ProductivityIntegration.OpenSettings = (_, category) => opened = category;
         try
         {
@@ -225,7 +226,7 @@ public class PaletteIntegrationTests
         }
         finally
         {
-            ProductivityIntegration.OpenSettings = null;
+            ProductivityIntegration.OpenSettings = shellOpener;
         }
     });
 

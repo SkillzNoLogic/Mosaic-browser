@@ -71,8 +71,9 @@ internal sealed class ShortcutsSettingsPage : UserControl
 
         Content = new ScrollViewer { Content = content, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
 
-        // Key presses while recording reach this page before the window's accelerators.
-        PreviewKeyDown += RecordKey;
+        // While recording, the window's key handler consumes every key so no shortcut runs; the
+        // recorder still sees them (handled keys included).
+        AddHandler(PreviewKeyDownEvent, new KeyEventHandler(RecordKey), handledEventsToo: true);
         Loaded += (_, _) =>
         {
             shortcuts.Changed += Rebuild;

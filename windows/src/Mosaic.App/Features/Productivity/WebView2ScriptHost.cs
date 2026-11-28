@@ -24,6 +24,7 @@ internal sealed class WebView2ScriptHost : IPageScriptHost
 
     public static IPageScriptHost? Resolve(IChromiumBrowser browser)
     {
+        if (browser is Chromium.WebView2Browser chromium) return new WebView2ScriptHost(chromium.View);
         foreach (var property in browser.GetType().GetProperties(BindingFlags.Public | BindingFlags.Instance))
         {
             if (typeof(WebView2).IsAssignableFrom(property.PropertyType) && property.GetValue(browser) is WebView2 view)

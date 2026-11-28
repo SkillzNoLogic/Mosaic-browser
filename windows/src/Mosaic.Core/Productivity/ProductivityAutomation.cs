@@ -210,6 +210,7 @@ public static class ProductivityAutomation
             ["shortcutsSuspended"] = p.Shortcuts.IsSuspended,
             ["accelerators"] = new JsonArray(p.Shortcuts.ActiveBindings.Select(b => (JsonNode)new JsonArray(b.Combo.DisplayString, b.CommandId)).ToArray()),
             ["geckoForwarding"] = ForwardingTable(p.Shortcuts),
+            ["geckoForwardingAccepted"] = p.Shortcuts.GeckoTableAccepted,
             ["speedDial"] = p.SpeedDial.AutomationState(),
             ["saveErrors"] = new JsonArray(new[] { p.Shortcuts.SaveError, p.SpeedDial.SaveError }.OfType<string>().Select(e => (JsonNode)e).ToArray()),
         };

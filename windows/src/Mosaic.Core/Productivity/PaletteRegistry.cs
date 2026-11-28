@@ -100,6 +100,7 @@ public static class PaletteRegistry
     {
         providers.Add(("mosaic.builtin", BuiltInPaletteActions.Actions));
         providers.Add(("mosaic.integration", IntegrationPaletteActions.Actions));
+        searchProviders.Add(("mosaic.library", IntegrationPaletteActions.LibrarySearch));
     }
 
     public static void Register(string id, Provider provider)

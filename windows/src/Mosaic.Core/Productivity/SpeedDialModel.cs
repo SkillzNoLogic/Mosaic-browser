@@ -16,6 +16,8 @@ public sealed class SpeedDialModel
     private readonly BrowserModel model;
     private readonly ProductivityFiles files;
     private SpeedDial dial = new();
+    private IReadOnlyList<(string Title, string Url)> topSiteCandidates = [];
+    private Task? refreshingTopSites;
 
     internal SpeedDialModel(BrowserModel model, ProductivityFiles files)
     {
@@ -41,16 +43,22 @@ public sealed class SpeedDialModel
         }
     }
 
-    /// <summary>Pinned sites, then top sites from the library.</summary>
-    public (IReadOnlyList<SpeedDialSite> Pinned, IReadOnlyList<SpeedDialSite> TopSites) Tiles()
+    /// <summary>Pinned sites, then the library's top sites as last looked up (see <see cref="RefreshTopSitesAsync"/>).</summary>
+    public (IReadOnlyList<SpeedDialSite> Pinned, IReadOnlyList<SpeedDialSite> TopSites) Tiles() =>
+        (dial.Pinned, dial.VisibleTopSites(topSiteCandidates, TopSiteLimit));
+
+    /// <summary>Asks the library for the most visited sites (off the UI thread); <see cref="Changed"/> follows when they differ.</summary>
+    public Task RefreshTopSitesAsync() => refreshingTopSites is { IsCompleted: false } running ? running : refreshingTopSites = RefreshCoreAsync();
+
+    private async Task RefreshCoreAsync()
     {
-        IReadOnlyList<(string Title, string Url)> candidates = [];
-        if (dial.ShowsTopSites && ProductivityIntegration.TopSites is { } topSites)
-        {
-            try { candidates = topSites(model, TopSiteLimit * 2); }
-            catch (Exception) { }
-        }
-        return (dial.Pinned, dial.VisibleTopSites(candidates, TopSiteLimit));
+        if (!dial.ShowsTopSites || ProductivityIntegration.TopSites is not { } topSites) return;
+        IReadOnlyList<(string Title, string Url)> found;
+        try { found = await topSites(model, TopSiteLimit * 2); }
+        catch (Exception) { return; }
+        if (found.SequenceEqual(topSiteCandidates)) return;
+        topSiteCandidates = found;
+        Changed?.Invoke();
     }
 
     /// <exception cref="SpeedDialException">Not a web address, or already pinned.</exception>
@@ -120,6 +128,7 @@ public sealed class SpeedDialModel
     {
         dial.ShowsTopSites = shows;
         Save();
+        if (shows) _ = RefreshTopSitesAsync();
     }
 
     public void SetShowsIcons(bool shows)
@@ -187,6 +196,7 @@ public sealed class SpeedDialModel
             ["showsTopSites"] = dial.ShowsTopSites,
             ["showsIcons"] = dial.ShowsIcons,
             ["topSitesSource"] = ProductivityIntegration.TopSites is null ? "none" : "library",
+            ["topSiteCandidates"] = topSiteCandidates.Count,
             ["saveError"] = SaveError,
         };
     }

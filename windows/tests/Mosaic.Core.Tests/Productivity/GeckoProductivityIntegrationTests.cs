@@ -126,7 +126,7 @@ public sealed class GeckoProductivityIntegrationTests : IDisposable
             ShortcutManager.GeckoEventPrefix + ShortcutCommands.NextTab,
             ShortcutManager.GeckoEventPrefix + ShortcutCommands.PreviousTab,
             ShortcutManager.GeckoEventPrefix + ShortcutCommands.Back,
-            ShortcutManager.GeckoEventPrefix + ShortcutCommands.SelectLastTab,
+            "tabs.select9",  // the agent's own (tabs area); the table leaves it alone
             "newTab",
             .. OperatingSystem.IsWindows() ? [ShortcutManager.GeckoEventPrefix + ShortcutCommands.CommandPalette] : Array.Empty<string>(),
         ];
