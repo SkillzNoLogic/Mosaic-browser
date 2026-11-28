@@ -1,4 +1,4 @@
-using Mosaic.Core.Canvas.Interim;
+using Mosaic.Core.Shell;
 
 // CPU rasterising of Gradient Studio gradients, for the WinUI app. WinUI has no conic brush,
 // no free-form gradient and no tiling image brush, so every kind is drawn into a small pixel
@@ -124,6 +124,19 @@ public static class GradientRaster
                 var index = (int)Math.Round(Math.Min(Math.Max(t, 0), 1) * steps);
                 Put(pixels, (py * width + px) * 4, table[index], bgra);
             }
+        }
+    }
+
+    /// <summary>
+    /// Pixels with an overlay colour blended in (the light/dark adaptation baked into a bitmap,
+    /// for surfaces that take a brush). BGRA or RGBA, opaque.
+    /// </summary>
+    public static void Blend(byte[] pixels, bool white, double opacity)
+    {
+        var target = white ? 255.0 : 0.0;
+        for (var i = 0; i < pixels.Length; i += 4)
+        {
+            for (var c = 0; c < 3; c++) pixels[i + c] = (byte)Math.Round(pixels[i + c] + (target - pixels[i + c]) * opacity);
         }
     }
 

@@ -7,7 +7,11 @@ namespace Mosaic.Core.Shell;
 /// <param name="Url">What opening it loads (or the text to search for when <paramref name="Kind"/> is "search").</param>
 /// <param name="Kind">"history", "bookmark", "tab", "search", "url"…: picks the row's icon.</param>
 /// <param name="Detail">A second line (the address), optional.</param>
-public sealed record AddressSuggestion(string Title, string Url, string Kind, string? Detail = null);
+public sealed record AddressSuggestion(string Title, string Url, string Kind, string? Detail = null)
+{
+    /// <summary>The provider's own row, handed back to <see cref="AddressSuggestions.Open"/>.</summary>
+    public object? Source { get; init; }
+}
 
 /// <summary>
 /// The address field's suggestions hook. The library area sets <see cref="Provider"/> (and, if

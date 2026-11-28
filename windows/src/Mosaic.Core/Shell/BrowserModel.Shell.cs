@@ -119,22 +119,21 @@ public sealed partial class BrowserModel
     }
 
     /// <summary>Whether the sidebar is part of the layout right now (not counting an auto-hide peek).</summary>
-    public bool IsSidebarVisible
+    public bool IsSidebarVisible => IsSidebarVisibleFor(Mosaics.EffectiveLayout);
+
+    /// <summary>Whether <paramref name="layout"/>'s sidebar shows with the remembered window state.</summary>
+    public bool IsSidebarVisibleFor(MosaicLayout layout)
     {
-        get
+        if (layout.TabPlacement.IsVertical())
         {
-            var layout = Mosaics.EffectiveLayout;
-            if (layout.TabPlacement.IsVertical())
+            return layout.Sidebar switch
             {
-                return layout.Sidebar switch
-                {
-                    SidebarBehavior.Shown => true,
-                    SidebarBehavior.Collapsible => !ShellSettings.SidebarCollapsed,
-                    _ => false,
-                };
-            }
-            return layout.Contains(ShellComponent.SidebarToggle) && ShellSettings.SidebarOpen;
+                SidebarBehavior.Shown => true,
+                SidebarBehavior.Collapsible => !ShellSettings.SidebarCollapsed,
+                _ => false,
+            };
         }
+        return layout.Contains(ShellComponent.SidebarToggle) && ShellSettings.SidebarOpen;
     }
 
     /// <summary>Edge's tab actions: switches the active layout between horizontal and vertical tabs.</summary>

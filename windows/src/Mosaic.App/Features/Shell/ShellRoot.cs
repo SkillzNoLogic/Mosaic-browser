@@ -46,6 +46,7 @@ public sealed class ShellRoot : Grid
     private readonly Border glow = new() { IsHitTestVisible = false };
     private readonly Border settingsHost = new() { Visibility = Visibility.Collapsed };
     private readonly Border internalHost = new() { Visibility = Visibility.Collapsed };
+    private readonly Border startHost = new() { Visibility = Visibility.Collapsed };
     private readonly Grid overlaysHost = new();
     private readonly Border noticeHost = new() { Visibility = Visibility.Collapsed };
     private readonly TextBlock noticeText = new() { TextWrapping = TextWrapping.Wrap, MaxWidth = 520 };
@@ -115,6 +116,7 @@ public sealed class ShellRoot : Grid
         AutomationProperties.SetName(pageHost, "Page");
         AutomationProperties.SetLandmarkType(pageHost, AutomationLandmarkType.Main);
         Place(pageHost, 2, MainColumn);
+        Place(startHost, 2, MainColumn);
         Place(settingsHost, 2, MainColumn);
         Place(internalHost, 2, MainColumn);
         Place(overlaysHost, 2, MainColumn);
@@ -133,6 +135,14 @@ public sealed class ShellRoot : Grid
         Model.PropertyChanged += OnModelChanged;
         Model.AddressFocusRequested += FocusAddressField;
         Model.Tabs.CollectionChanged += (_, _) => titleBar.Schedule();
+        var workspace = Model.SelectedWorkspaceId;
+        Model.TabOrganizationChanged += () =>
+        {
+            // Another workspace may have its own background.
+            if (Model.SelectedWorkspaceId == workspace) return;
+            workspace = Model.SelectedWorkspaceId;
+            ScheduleRebuild();
+        };
         Theme.SystemSettingsChanged += () => DispatcherQueue.TryEnqueue(ScheduleRebuild);
         ActualThemeChanged += (_, _) => ScheduleRebuild();
         Loaded += (_, _) =>
@@ -196,7 +206,7 @@ public sealed class ShellRoot : Grid
         addressFields.Clear();
         menuButton = null;
 
-        var plan = new ShellPlan(layout, settings.ShowsHomeButton, Model.IsSidebarVisible, Theme.Metrics);
+        var plan = new ShellPlan(layout, settings.ShowsHomeButton, Model.IsSidebarVisibleFor(layout), Theme.Metrics);
         ApplyBackdrop(plan);
         ApplyBackground(layout);
 
@@ -303,7 +313,7 @@ public sealed class ShellRoot : Grid
         var top = plan.HasRowAbovePage || layout.BookmarksBar ? (inset > 0 ? Math.Max(2, inset / 2) : 0) : inset;
         var margin = new Thickness(inset, top, inset, inset);
         var radius = new CornerRadius(layout.Appearance.ContentCornerRadius);
-        foreach (var host in new[] { pageHost, settingsHost, internalHost, glow })
+        foreach (var host in new[] { pageHost, settingsHost, internalHost, startHost, glow })
         {
             host.Margin = margin;
             host.CornerRadius = radius;
@@ -315,6 +325,7 @@ public sealed class ShellRoot : Grid
         pageHost.Background = Theme.PageBackground;
         settingsHost.Background = Theme.PageBackground;
         internalHost.Background = Theme.PageBackground;
+        startHost.Background = NewTabBackground(layout);
 
         BuildPeek(plan);
         titleBar.Attach(captionRow, plan.CaptionRowHeight, Theme);
@@ -354,11 +365,18 @@ public sealed class ShellRoot : Grid
 
     private void ApplyBackground(MosaicLayout layout)
     {
-        var spec = layout.Appearance.Background;
+        // The selected workspace may have its own background (Gradient Studio).
+        var spec = layout.Appearance.BackgroundForWorkspace(ShellMounts.WorkspaceKey(Model));
         backgroundLayer.Child = null;
         if (Theme.HighContrast || spec.Kind == BackgroundKind.System)
         {
             backgroundLayer.Background = null;
+            return;
+        }
+        if (ShellBackgrounds.ElementRenderer?.Invoke(spec, IsDark) is { } element)
+        {
+            backgroundLayer.Background = null;
+            backgroundLayer.Child = element;
             return;
         }
         if (ShellBackgrounds.Renderer?.Invoke(spec, IsDark) is { } custom)
@@ -596,12 +614,20 @@ public sealed class ShellRoot : Grid
 
     private void OnModelChanged(object? sender, PropertyChangedEventArgs e)
     {
+        // The model is meant to change on the UI thread; if something changes it elsewhere,
+        // the shell still only touches its views there.
+        if (!DispatcherQueue.HasThreadAccess)
+        {
+            DispatcherQueue.TryEnqueue(() => OnModelChanged(sender, e));
+            return;
+        }
         switch (e.PropertyName)
         {
             case nameof(BrowserModel.SettingsPage):
             case nameof(BrowserModel.SelectedTab):
             case nameof(BrowserModel.AddressText):
             case nameof(BrowserModel.Content):
+            case nameof(BrowserModel.ShowsStartPage):
             case null:
                 UpdateOverlays();
                 break;
@@ -631,6 +657,7 @@ public sealed class ShellRoot : Grid
     /// <summary>Shows Settings or Mosaic's own page over the page area (and hides the Gecko page while they show).</summary>
     public void UpdateOverlays()
     {
+        UpdateStartPage();
         if (Model.SettingsPage is { } category)
         {
             settingsView ??= new SettingsView(this);
@@ -673,6 +700,53 @@ public sealed class ShellRoot : Grid
             internalHost.Child = null;
             internalHost.Visibility = Visibility.Collapsed;
             FeatureMounts.CoverPage("shell.internalPage", false);
+        }
+    }
+
+    /// <summary>
+    /// The New Tab page: the productivity area's Speed Dial (component "speedDial") on the
+    /// Mosaic's New Tab background, over the window's own start page. Without Speed Dial the
+    /// window's start page shows.
+    /// </summary>
+    private void UpdateStartPage()
+    {
+        var show = Model.ShowsStartPage && Model.SettingsPage is null && FeatureMounts.Components.ContainsKey("speedDial");
+        if (show && startHost.Child is null)
+        {
+            try
+            {
+                startHost.Child = FeatureMounts.Components["speedDial"](Model);
+            }
+            catch
+            {
+                show = false;
+            }
+        }
+        startHost.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private Brush NewTabBackground(MosaicLayout layout)
+    {
+        var a = layout.Appearance;
+        if (Theme.HighContrast) return Theme.PageBackground;
+        switch (a.NewTabBackground.Mode)
+        {
+            case NewTabBackgroundMode.Window when a.Background.Kind != BackgroundKind.System:
+                return ShellBackgrounds.Renderer?.Invoke(a.Background, IsDark) ?? ShellBackgrounds.Fill(a.Background, IsDark, false) ?? Theme.PageBackground;
+            case NewTabBackgroundMode.Custom:
+                return ShellBackgrounds.Renderer?.Invoke(a.NewTabBackground.Custom, IsDark) ?? ShellBackgrounds.Fill(a.NewTabBackground.Custom, IsDark, false) ?? Theme.PageBackground;
+            default:
+                // The page colour with a whisper of the accent.
+                return new LinearGradientBrush
+                {
+                    StartPoint = new Point(0, 0),
+                    EndPoint = new Point(0, 1),
+                    GradientStops =
+                    {
+                        new Microsoft.UI.Xaml.Media.GradientStop { Color = ShellTheme.Mix(Theme.PageBackground.Color, Theme.AccentColor, IsDark ? 0.10 : 0.06), Offset = 0 },
+                        new Microsoft.UI.Xaml.Media.GradientStop { Color = Theme.PageBackground.Color, Offset = 0.6 },
+                    },
+                };
         }
     }
 
@@ -750,11 +824,19 @@ public sealed class ShellRoot : Grid
 
     internal void RegisterMenuButton(Button button) => menuButton = button;
 
+    /// <summary>The title row's controls moved (tabs added or resized): recompute its clickable regions.</summary>
+    internal void TitleBarChanged() => titleBar.Schedule();
+
     internal void RegisterAddressField(AddressField field) => addressFields.Add(new WeakReference<AddressField>(field));
 
     private void FocusAddressField()
     {
         if (!Model.AllowsFocusChanges) return;
+        if (!DispatcherQueue.HasThreadAccess)
+        {
+            DispatcherQueue.TryEnqueue(FocusAddressField);
+            return;
+        }
         foreach (var reference in addressFields)
         {
             if (reference.TryGetTarget(out var field) && field.IsShown)
@@ -786,7 +868,7 @@ public sealed class ShellRoot : Grid
                         var peer = FrameworkElementAutomationPeer.FromElement(control) ?? FrameworkElementAutomationPeer.CreatePeerForElement(control);
                         name = peer?.GetName();
                     }
-                    if (string.IsNullOrWhiteSpace(name)) result.Add(control.GetType().Name);
+                    if (string.IsNullOrWhiteSpace(name)) result.Add(control.GetType().Name + Owner(control));
                     if (control is not (ContentControl or UserControl)) continue;
                 }
                 Walk(child);
@@ -794,6 +876,20 @@ public sealed class ShellRoot : Grid
         }
         Walk(this);
         return result;
+    }
+
+    /// <summary>"@Area.View" for a control inside another area's view (so a report names its owner).</summary>
+    private static string Owner(DependencyObject element)
+    {
+        for (var e = VisualTreeHelper.GetParent(element); e is not null; e = VisualTreeHelper.GetParent(e))
+        {
+            var ns = e.GetType().Namespace ?? "";
+            if (ns.StartsWith("Mosaic.App.Features.", StringComparison.Ordinal))
+            {
+                return "@" + ns["Mosaic.App.Features.".Length..] + "." + e.GetType().Name;
+            }
+        }
+        return "";
     }
 
     internal Rect Bounds(FrameworkElement element) =>

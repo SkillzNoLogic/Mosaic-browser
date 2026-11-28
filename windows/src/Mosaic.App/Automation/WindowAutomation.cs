@@ -107,7 +107,8 @@ internal static class WindowAutomation
             ["geckoShown"] = area.IsGeckoShown,
             ["geckoHostMode"] = area.Gecko.IsAttached ? area.Gecko.AttachedMode.ToString().ToLowerInvariant() : "",
             ["pageCovers"] = covers,
-            ["shell"] = FeatureMounts.Shell is null ? "basic" : "feature",
+            ["shell"] = w.ShellKind,
+            ["shellError"] = w.ShellError ?? "",
             ["internalPage"] = area.InternalPageHost ?? "",
             ["lastKey"] = w.LastKey,
             ["focusedElement"] = w.Content?.XamlRoot is { } xamlRoot
