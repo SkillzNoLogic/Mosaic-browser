@@ -42,11 +42,15 @@ public sealed class WebView2Browser : IChromiumBrowser
     private string? navigationKey;
     private int blockedCount;
 
-    internal WebView2Browser(WebView2Engine engine, string url)
+    internal WebView2Browser(WebView2Engine engine, string url, bool isPrivate = false)
     {
         this.engine = engine;
         pendingUrl = url;
+        IsPrivate = isPrivate; // privacy: InPrivate browser for a private tab
     }
+
+    /// <summary>A private tab's browser: InPrivate, in the shared in-memory private profile.</summary>
+    internal bool IsPrivate { get; }
 
     /// <summary>The control to place in the window. Hidden until <see cref="IsShown"/> is set.</summary>
     public WebView2 View { get; } = new() { Visibility = Visibility.Collapsed };
@@ -77,7 +81,7 @@ public sealed class WebView2Browser : IChromiumBrowser
         {
             var environment = await engine.GetEnvironmentAsync();
             if (isClosed) return;
-            await View.EnsureCoreWebView2Async(environment);
+            await (IsPrivate ? View.EnsureCoreWebView2Async(environment, Features.Privacy.ChromiumPrivacy.PrivateControllerOptions(environment)) : View.EnsureCoreWebView2Async(environment)); // privacy: InPrivate
             if (isClosed) return;
 
             var core = View.CoreWebView2;
@@ -115,6 +119,9 @@ public sealed class WebView2Browser : IChromiumBrowser
 
             // Filters only apply to navigations that start after they are added.
             if (engine.RequestFilter is not null) WatchRequests(core, environment);
+
+            await Features.Privacy.ChromiumPrivacy.AttachAsync(core, IsPrivate); // privacy: HTTPS-only, tracking parameters, cosmetic filtering, cookies
+            if (isClosed) return;
 
             // Extensions have to be in the profile before the page loads to apply to it.
             await engine.BrowserReadyAsync(this);
@@ -163,6 +170,7 @@ public sealed class WebView2Browser : IChromiumBrowser
         engine.BrowserClosed(this);
         try
         {
+            if (View.CoreWebView2 is { } core) Features.Privacy.ChromiumPrivacy.Detach(core); // privacy
             View.Close();
         }
         catch (Exception error) when (error is COMException or InvalidOperationException)

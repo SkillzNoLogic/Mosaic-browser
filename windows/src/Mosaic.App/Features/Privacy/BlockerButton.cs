@@ -125,7 +125,6 @@ internal sealed class BlockerPanel : UserControl
         var settings = Button("Privacy & Security Settings…", () =>
         {
             close();
-            ShellBridge.ShowSettings(model, SettingsCategory.Privacy);
             model.ShowPrivacySettings();
         });
         settings.HorizontalAlignment = HorizontalAlignment.Right;
