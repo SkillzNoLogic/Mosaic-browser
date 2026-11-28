@@ -176,4 +176,18 @@ public sealed class ContentBlockerPrivacyTests
         await blocker.EnsureEngineAsync();
         Assert.NotNull(blocker.Filter.Engine);
     });
+
+    [Fact]
+    public void ChromiumRequestsCanWaitForTheEngineBeingBuilt() => TestLoop.Run(async () =>
+    {
+        using var fixture = new BrowserFixture(f => f.ShipBlocker());
+        var blocker = fixture.Model.Blocker;
+        Assert.Null(blocker.Filter.EngineReady);           // nothing expected yet
+        blocker.EnsureEngine();
+        var ready = blocker.Filter.EngineReady;
+        Assert.NotNull(ready);
+        await blocker.CurrentBuild;
+        Assert.True(ready.IsCompleted);
+        Assert.Null(blocker.Filter.EngineReady);
+    });
 }

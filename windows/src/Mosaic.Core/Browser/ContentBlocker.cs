@@ -269,6 +269,7 @@ public sealed partial class ContentBlocker : ObservableObject // privacy: Conten
     {
         if (engineWanted || status == BlockerStatus.Unavailable || isShutDown) return;
         engineWanted = true;
+        Filter.ExpectEngine();
         if (listsInstalled) RebuildEngine();
     }
 
@@ -328,6 +329,7 @@ public sealed partial class ContentBlocker : ObservableObject // privacy: Conten
 
     private void Fail(string message)
     {
+        Filter.StopWaiting();
         FailureMessage = message;
         Status = BlockerStatus.Failed;
     }

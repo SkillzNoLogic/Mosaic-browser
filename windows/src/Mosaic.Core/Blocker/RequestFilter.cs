@@ -17,6 +17,7 @@ public sealed class RequestFilter
     private CosmeticStyleCache? cosmetics;
     private BlockerSettings settings = new();
     private volatile bool cosmeticsEnabled = true;
+    private TaskCompletionSource? awaited;
 
     /// <summary>Puts <paramref name="replacement"/> in charge and returns the engine it replaces,
     /// which the caller owns and should dispose.</summary>
@@ -26,9 +27,43 @@ public sealed class RequestFilter
         {
             var previous = engine;
             engine = replacement;
+            if (replacement is not null)
+            {
+                awaited?.TrySetResult();
+                awaited = null;
+            }
             cosmetics = replacement is null ? null : new CosmeticStyleCache(replacement);
             return previous;
         }
+    }
+
+    /// <summary>
+    /// The engine is being built for the first time (it is built on the first Chromium tab, not
+    /// at start-up). Until it is in charge, <see cref="EngineReady"/> is a task that completes
+    /// when it is, so the first page's requests can wait for it instead of going unfiltered.
+    /// </summary>
+    public void ExpectEngine()
+    {
+        lock (gate)
+        {
+            if (engine is null && awaited is null) awaited = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        }
+    }
+
+    /// <summary>The engine could not be built: nothing waits for it any more.</summary>
+    public void StopWaiting()
+    {
+        lock (gate)
+        {
+            awaited?.TrySetResult();
+            awaited = null;
+        }
+    }
+
+    /// <summary>Completes when the expected engine is in charge; null when nothing is expected.</summary>
+    public Task? EngineReady
+    {
+        get { lock (gate) return awaited?.Task; }
     }
 
     /// <summary>The engine in charge, if one has loaded; also answers the dashboard and filter validation.</summary>
