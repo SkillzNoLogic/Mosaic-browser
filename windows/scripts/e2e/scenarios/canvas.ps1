@@ -14,16 +14,18 @@ Register-Scenario -Area canvas -Name 'layout canvas: add, move, remove, undo, re
     $null = Wait-State 'the layout editor open' -TimeoutSeconds 10 -Condition { param($s) (Get-Field $s 'canvas.mode') -eq 'layout' }
     $null = Save-Screenshot 'canvas-layout'
     $before = (Get-Field (Get-MosaicState) 'layout.regions') | ConvertTo-Json -Compress -Depth 5
-    Invoke-Mosaic 'canvasAdd' 'home>toolbar:0' | Out-Null
-    $null = Wait-State 'home added to the toolbar' -TimeoutSeconds 10 -Condition { param($s) @(Get-Field $s 'layout.regions.toolbar') -contains 'home' }
-    Invoke-Mosaic 'canvasMove' 'home>toolbar:3' | Out-Null
+    # A component the Chrome preset does not already have in its toolbar.
+    if (@(Get-Field (Get-MosaicState) 'layout.regions.toolbar') -contains 'searchEngine') { Invoke-Mosaic 'canvasRemove' 'searchEngine' | Out-Null; $before = (Get-Field (Get-MosaicState) 'layout.regions') | ConvertTo-Json -Compress -Depth 5 }
+    Invoke-Mosaic 'canvasAdd' 'searchEngine>toolbar:0' | Out-Null
+    $null = Wait-State 'searchEngine added to the toolbar' -TimeoutSeconds 10 -Condition { param($s) @(Get-Field $s 'layout.regions.toolbar') -contains 'searchEngine' }
+    Invoke-Mosaic 'canvasMove' 'searchEngine>toolbar:3' | Out-Null
     Invoke-Mosaic 'canvasUndo' | Out-Null
     Invoke-Mosaic 'canvasUndo' | Out-Null
     $null = Wait-State 'undo restores the layout' -TimeoutSeconds 10 -Condition { param($s) ((Get-Field $s 'layout.regions') | ConvertTo-Json -Compress -Depth 5) -eq $before }
     Invoke-Mosaic 'canvasRedo' | Out-Null
-    $null = Wait-State 'redo adds home again' -TimeoutSeconds 10 -Condition { param($s) @(Get-Field $s 'layout.regions.toolbar') -contains 'home' -and (Get-Field $s 'canvas.canUndo') -eq $true }
-    Invoke-Mosaic 'canvasRemove' 'home' | Out-Null
-    $null = Wait-State 'home removed' -TimeoutSeconds 10 -Condition { param($s) @(Get-Field $s 'layout.regions.toolbar') -notcontains 'home' }
+    $null = Wait-State 'redo adds it again' -TimeoutSeconds 10 -Condition { param($s) @(Get-Field $s 'layout.regions.toolbar') -contains 'searchEngine' -and (Get-Field $s 'canvas.canUndo') -eq $true }
+    Invoke-Mosaic 'canvasRemove' 'searchEngine' | Out-Null
+    $null = Wait-State 'searchEngine removed' -TimeoutSeconds 10 -Condition { param($s) @(Get-Field $s 'layout.regions.toolbar') -notcontains 'searchEngine' }
 }
 
 Register-Scenario -Area canvas -Name 'layout canvas: keyboard editing' -Todo 'Drag-and-drop layout canvas with undo/redo and keyboard editing' -Body {
