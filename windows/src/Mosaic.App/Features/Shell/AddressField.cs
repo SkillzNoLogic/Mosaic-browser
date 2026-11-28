@@ -6,6 +6,7 @@ using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Mosaic.Core.Browser;
+using Mosaic.Core.Privacy;
 using Mosaic.Core.Shell;
 using Windows.System;
 
@@ -186,7 +187,8 @@ internal sealed class AddressField : Grid
 
         PropertyChangedEventHandler handler = (_, e) =>
         {
-            if (e.PropertyName is null or nameof(BrowserModel.AddressText) or nameof(BrowserModel.AddressKind) or nameof(BrowserModel.SearchEngine))
+            if (e.PropertyName is null or nameof(BrowserModel.AddressText) or nameof(BrowserModel.AddressKind) or nameof(BrowserModel.SearchEngine)
+                or nameof(BrowserModel.SelectedTab) or nameof(BrowserModel.IsEditingAddress))
             {
                 Refresh();
             }
@@ -214,13 +216,15 @@ internal sealed class AddressField : Grid
 
     private void Refresh()
     {
-        icon.Glyph = System.Icons.Glyph(Model.AddressKind switch
-        {
-            AddressKind.Secure => "lock",
-            AddressKind.Web => "globe",
-            _ => "magnifyingglass",
-        });
-        AutomationProperties.SetHelpText(box, Model.AddressKind == AddressKind.Secure ? "Connection is secure" : "");
+        // The privacy area's padlock: secure, not secure, local network; search while typing.
+        var security = Model.SelectedConnectionSecurity;
+        var lockName = Model.IsEditingAddress ? null : security.IconName();
+        icon.Glyph = System.Icons.Glyph(lockName ?? (Model.AddressKind == AddressKind.Search ? "magnifyingglass" : "globe"));
+        icon.Foreground = security == ConnectionSecurity.Insecure && lockName is not null ? shell.Theme.AccentText : shell.Theme.SecondaryText;
+        var label = security.Label();
+        AutomationProperties.SetHelpText(box, label);
+        ToolTipService.SetToolTip(icon, label.Length > 0 ? label : null);
+        AutomationProperties.SetItemStatus(box, label);
         box.PlaceholderText = Model.AddressPlaceholder;
         if (!Model.IsEditingAddress && box.Text != Model.AddressText)
         {

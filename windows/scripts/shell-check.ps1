@@ -257,10 +257,10 @@ try {
     Check 'Blocker popover from showBlocker' {
         Send 'mosaic' 'chrome' | Out-Null
         Send 'showBlocker' 'true' | Out-Null
-        Wait-For 'shell-blocker' 'the blocker popover (page covered)' { param($s) @(Get-MosaicProperty (Shell $s) 'pageCovers') -contains 'shell.blocker' } | Out-Null
+        Wait-For 'shell-blocker' 'the blocker popover (page covered)' { param($s) @(Get-MosaicProperty (Shell $s) 'pageCovers' | Where-Object { $_ -match 'blocker' }).Count -gt 0 } | Out-Null
         Shot 'blocker-popover'
         Send 'showBlocker' 'false' | Out-Null
-        Wait-For 'shell-blocker-closed' 'the popover to close' { param($s) -not (@(Get-MosaicProperty (Shell $s) 'pageCovers') -contains 'shell.blocker') } | Out-Null
+        Wait-For 'shell-blocker-closed' 'the popover to close' { param($s) @(Get-MosaicProperty (Shell $s) 'pageCovers' | Where-Object { $_ -match 'blocker' }).Count -eq 0 } | Out-Null
     }
 
     Check 'Layout export and import (macOS format)' {

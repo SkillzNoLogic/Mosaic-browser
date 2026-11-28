@@ -9,6 +9,7 @@ using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Shapes;
 using Mosaic.Core.Browser;
+using Mosaic.Core.Privacy;
 using Mosaic.Core.Shell;
 using Mosaic.Core.Tabs;
 using Mosaic.App.Features.Tabs;
@@ -180,6 +181,19 @@ internal sealed class TabItemView : Grid
         var first = tab.DisplayTitle.FirstOrDefault(char.IsLetterOrDigit);
         initial.Text = tab.IsStartPage ? "+" : first != default ? char.ToUpperInvariant(first).ToString() : "\u2022";
         dot.Fill = new SolidColorBrush(ShellTheme.EngineTint(tab.Engine));
+        // Private tabs (privacy area) wear the private badge.
+        var isPrivate = tab.IsPrivate;
+        if (isPrivate)
+        {
+            initial.Text = "";
+            tile.Child = ShellUi.Icon("private", 11 * shell.Theme.Metrics.Scale, new SolidColorBrush(Microsoft.UI.Colors.White));
+            tile.Background = new SolidColorBrush(ShellTheme.C(0x5B, 0x3F, 0xB5));
+        }
+        else if (tile.Child is not TextBlock)
+        {
+            tile.Child = initial;
+            tile.Background = shell.Theme.AccentSubtle;
+        }
         spinner.IsActive = tab.IsLoading;
         spinner.Visibility = tab.IsLoading ? Visibility.Visible : Visibility.Collapsed;
         tile.Visibility = tab.IsLoading ? Visibility.Collapsed : Visibility.Visible;
@@ -207,7 +221,7 @@ internal sealed class TabItemView : Grid
         {
             stripe.Visibility = Visibility.Collapsed;
         }
-        var state = string.Join(", ", new[] { tab.IsPinned ? "pinned" : null, tab.IsMuted ? "muted" : null }.Where(x => x is not null));
+        var state = string.Join(", ", new[] { isPrivate ? "private" : null, tab.IsPinned ? "pinned" : null, tab.IsMuted ? "muted" : null }.Where(x => x is not null));
         AutomationProperties.SetName(main, state.Length > 0 ? $"{tab.AccessibleName}, {state}" : tab.AccessibleName);
         AutomationProperties.SetItemStatus(main, selected ? "Selected" : "");
         ToolTipService.SetToolTip(main, $"{tab.DisplayTitle}\n{tab.EngineHint}");
