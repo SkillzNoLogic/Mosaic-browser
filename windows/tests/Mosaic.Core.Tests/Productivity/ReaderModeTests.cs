@@ -176,6 +176,23 @@ public class ReaderModeTests
         await TestLoop.Settle();
         Assert.Equal(Article, tab.Url);
         Assert.Equal(EngineKind.Chromium, tab.Engine);
+        // Chromium was never asked for about:reader (which it cannot load; qa run 46157144040).
+        Assert.DoesNotContain(fixture.Inner.Chromium.Created.SelectMany(b => b.Loads), url => url.StartsWith("about:reader", StringComparison.Ordinal));
+    });
+
+    [Fact]
+    public void ASafeSwitchToChromiumFromGeckosReaderLoadsTheArticleThere() => TestLoop.Run(async () =>
+    {
+        using var fixture = Create();
+        var model = fixture.Model;
+        model.Platform.SafeEngineSwitching = true;  // as the app runs (platform area)
+        await model.Productivity.StartAsync();
+        var tab = fixture.OpenGeckoTab(Article);
+        fixture.Gecko.Report(Tab(tab.GeckoId!.Value, "about:reader?url=" + Uri.EscapeDataString(Article), selected: true));
+        model.SetEngine(EngineKind.Chromium);
+        await TestLoop.Settle();
+        var browser = Assert.Single(fixture.Inner.Chromium.Created);
+        Assert.Equal(Article, browser.Loads[0]);
     });
 
     [Fact]

@@ -284,14 +284,13 @@ public sealed class ProductivityEndToEndTests(ITestOutputHelper output) : IDispo
         await Ok("readerSettings", """{"theme":"sepia","fontSize":7}""");
         await Task.Delay(1500);
         await Screenshot("5-reader-gecko");
-        await Ok("reader", "off");
-        await Until(s => !Flag(ReaderOfSelected(s)["active"]) && Text(Selected(s)!["url"]) == server.Url, "Gecko to leave reader view");
+        // Straight from Gecko's reader view to Chromium: the tab moves as the article (qa run 46157144040).
+        await Ok("engine", "chromium");
+        state = await Until(s => Selected(s) is { } tab && Text(tab["engine"]) == "chromium" && Text(tab["url"]) == server.Url
+            && !Flag(tab["loading"]) && Text(tab["title"]) == "A long article",
+            "the tab to move from Gecko's reader view to Chromium with the article", 120);
 
         // Chromium: Readability 0.6.0 drawn over the page.
-        await Ok("newTab", server.Url);
-        await Ok("engine", "chromium");
-        state = await Until(s => Selected(s) is { } tab && Text(tab["engine"]) == "chromium" && !Flag(tab["loading"]) && Text(tab["title"]) == "A long article",
-            "the article to load in Chromium", 120);
         state = await Until(s => Flag(ReaderOfSelected(s)["available"]), "Readability to judge the page an article");
         await Ok("reader", "on");
         state = await Until(s => Flag(ReaderOfSelected(s)["active"]), "the Chromium reader view to show");

@@ -709,6 +709,7 @@ public sealed partial class BrowserModel : ObservableObject
             Notice = ChromiumUnavailableReason;
             return;
         }
+        ProductivityBeforeEngineSwitch(kind);  // productivity: a Gecko reader page moves as its article (Chromium cannot load about:reader)
         if (PlatformBeginSafeSwitch(kind)) return;  // platform: keeps the page until the other engine has loaded it
         SetEnginePreference(kind, remember: true);
         if (selectedTab is not { } tab || tab.Engine == kind) return;

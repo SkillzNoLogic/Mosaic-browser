@@ -29,6 +29,17 @@ public sealed partial class BrowserModel
 
     internal TimeProvider ProductivityTime => time;
 
+    /// <summary>
+    /// Called by <see cref="SetEngine"/> before a tab moves: Gecko's reader view
+    /// (<c>about:reader?url=…</c>) is not a page Chromium can load, so the tab moves as the article
+    /// itself (Chromium's reader view can be switched on there).
+    /// </summary>
+    private void ProductivityBeforeEngineSwitch(EngineKind kind)
+    {
+        if (kind != EngineKind.Chromium || selectedTab is not { Engine: EngineKind.Gecko } tab) return;
+        if (ReaderMode.OriginalUrl(tab.Url) is { } original) tab.Url = original;
+    }
+
     internal void RequestWindowActivationForProductivity() => RequestWindowActivation();
 
     /// <summary>
