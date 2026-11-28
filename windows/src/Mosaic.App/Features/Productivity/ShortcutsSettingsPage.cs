@@ -136,23 +136,21 @@ internal sealed class ShortcutsSettingsPage : UserControl
         var isRecording = recording == command.Id;
 
         var line = new Grid { ColumnSpacing = 10, MinHeight = 44 };
-        line.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        line.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        line.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MinWidth = 120 });
         line.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         line.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(36) });
 
-        line.Children.Add(new TextBlock { Text = command.Title, VerticalAlignment = VerticalAlignment.Center });
-
-        // The defaults table: every row names its default.
-        var defaults = new TextBlock
+        // The title, with the defaults table under it (every row names its default).
+        var label = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Spacing = 1 };
+        label.Children.Add(new TextBlock { Text = command.Title, TextWrapping = TextWrapping.Wrap });
+        label.Children.Add(new TextBlock
         {
             Text = command.Defaults.Count > 0 ? "Default " + string.Join(", ", command.Defaults.Select(c => c.DisplayString)) : "No default",
             FontSize = 12,
             Foreground = customised ? ProductivityStyle.SecondaryText : ProductivityStyle.TertiaryText,
-            VerticalAlignment = VerticalAlignment.Center,
-        };
-        Grid.SetColumn(defaults, 1);
-        line.Children.Add(defaults);
+            TextWrapping = TextWrapping.Wrap,
+        });
+        line.Children.Add(label);
 
         var recorder = new ToggleButton
         {
@@ -171,7 +169,7 @@ internal sealed class ShortcutsSettingsPage : UserControl
             if (isRecording) StopRecording();
             else StartRecording(command.Id);
         };
-        Grid.SetColumn(recorder, 2);
+        Grid.SetColumn(recorder, 1);
         line.Children.Add(recorder);
 
         var reset = new Button
@@ -189,7 +187,7 @@ internal sealed class ShortcutsSettingsPage : UserControl
             if (message?.CommandId == command.Id) message = null;
             shortcuts.Reset(command);
         };
-        Grid.SetColumn(reset, 3);
+        Grid.SetColumn(reset, 2);
         line.Children.Add(reset);
 
         if (isRecording)

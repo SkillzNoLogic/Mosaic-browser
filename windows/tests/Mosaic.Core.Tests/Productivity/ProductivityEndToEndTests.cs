@@ -135,6 +135,7 @@ public sealed class ProductivityEndToEndTests(ITestOutputHelper output) : IDispo
     private async Task Screenshot(string name)
     {
         var path = Path.Combine(Shots, name + ".png");
+        await Task.Delay(700);  // let the window draw what the state says (a popup closing, a page opening)
         await Ok("screenshot", path);
         output.WriteLine($"screenshot {path}");
     }
