@@ -111,8 +111,8 @@ Register-Scenario -Area shell -Name 'layout export and import round trip (same J
         Assert-True ($null -ne $layout.PSObject.Properties[$key]) "the exported layout has '$key' (macOS MosaicLayout JSON)"
     }
     Assert-Equal 'chrome' $layout.preset 'exported preset'
-    Invoke-Mosaic 'mosaicSet' 'radius=21' | Out-Null
-    $null = Wait-State 'radius 21' -TimeoutSeconds 10 -Condition { param($s) [string](Get-Field $s 'layout.appearance.cornerRadius') -eq '21' }
+    Invoke-Mosaic 'mosaicSet' 'radius=18' | Out-Null
+    $null = Wait-State 'radius 18' -TimeoutSeconds 10 -Condition { param($s) [string](Get-Field $s 'layout.appearance.cornerRadius') -eq '18' }
     Invoke-Mosaic 'importLayout' $path | Out-Null
     $null = Wait-State 'the imported radius back' -TimeoutSeconds 10 -Condition { param($s) [string](Get-Field $s 'layout.appearance.cornerRadius') -eq [string]$layout.appearance.cornerRadius }
 }

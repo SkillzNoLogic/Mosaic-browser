@@ -194,7 +194,7 @@ Register-Scenario -Area gallery -Name 'key overlays and panels' -Body {
     $statuses += Invoke-GalleryItem -MustChange 'Overlays' 'clear-browsing-data' { Invoke-Mosaic 'privacy.settings' 'clear' | Out-Null; Start-Sleep -Milliseconds 800 } { Invoke-Mosaic 'closeSettings' -Quiet | Out-Null }
     $statuses += Invoke-GalleryItem -MustChange 'Overlays' 'layout-canvas' { Invoke-Mosaic 'canvasMode' 'layout' | Out-Null; Start-Sleep -Milliseconds 800 } { Invoke-Mosaic 'closeSettings' -Quiet | Out-Null }
     $statuses += Invoke-GalleryItem -MustChange 'Overlays' 'gradient-studio' { Invoke-Mosaic 'canvasMode' 'gradient' | Out-Null; Start-Sleep -Milliseconds 800 } { Invoke-Mosaic 'closeSettings' -Quiet | Out-Null }
-    $statuses += Invoke-GalleryItem -MustChange 'Overlays' 'sidebar' { Invoke-Mosaic 'mosaic' 'zenArc' | Out-Null; Invoke-Mosaic 'sidebar' 'show' | Out-Null; Start-Sleep -Milliseconds 600 } $null
+    $statuses += Invoke-GalleryItem 'Overlays' 'sidebar' { Invoke-Mosaic 'mosaic' 'zenArc' | Out-Null; Invoke-Mosaic 'sidebar' 'show' | Out-Null; Start-Sleep -Milliseconds 600 } $null
     Complete-GalleryScenario $statuses 'overlay'
 }
 

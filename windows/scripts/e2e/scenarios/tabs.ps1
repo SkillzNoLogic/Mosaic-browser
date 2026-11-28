@@ -197,9 +197,11 @@ Register-Scenario -Area tabs -Name 'sleeping tabs: inactive tabs unload, pinned 
     Invoke-Mosaic 'tabSetting' 'unloadInactiveTabs=true' | Out-Null
     Invoke-Mosaic 'tabSetting' 'inactiveMinutes=5' | Out-Null
     Invoke-Mosaic 'tabSetting' 'neverUnloadPinned=true' | Out-Null
-    Invoke-Mosaic 'pin' '1' | Out-Null
-    Invoke-Mosaic 'ageTab' '0|120' | Out-Null
-    Invoke-Mosaic 'ageTab' '1|120' | Out-Null
+    # Indices are among the visible tabs, and pinning moves a tab to the front: look them up by title.
+    function Get-VisibleIndex([string]$Title) { @(Get-Field (Get-MosaicState) 'tabsArea.visibleTitles').IndexOf($Title) }
+    Invoke-Mosaic 'pin' ([string](Get-VisibleIndex 'Sleepy 2')) | Out-Null
+    Invoke-Mosaic 'ageTab' "$(Get-VisibleIndex 'Sleepy 1')|120" | Out-Null
+    Invoke-Mosaic 'ageTab' "$(Get-VisibleIndex 'Sleepy 2')|120" | Out-Null
     Invoke-Mosaic 'sleepCheck' 'normal' | Out-Null
     $null = Get-TabsArea (Get-MosaicState)
     $state = Wait-State 'the old unpinned tab asleep, the pinned one awake' -Condition { param($s)
@@ -207,8 +209,9 @@ Register-Scenario -Area tabs -Name 'sleeping tabs: inactive tabs unload, pinned 
         @($tabs | Where-Object { (Get-Field $_ 'title') -eq 'Sleepy 1' -and (Get-Field $_ 'asleep') -eq $true }).Count -eq 1 -and
         @($tabs | Where-Object { (Get-Field $_ 'title') -eq 'Sleepy 2' -and (Get-Field $_ 'asleep') -eq $true }).Count -eq 0
     }
-    Invoke-Mosaic 'unpin' '1' | Out-Null
+    Invoke-Mosaic 'unpin' ([string](Get-VisibleIndex 'Sleepy 2')) | Out-Null
     Invoke-Mosaic 'memoryPressure' 'critical' | Out-Null
+    $null = Wait-State 'memory pressure critical' -TimeoutSeconds 10 -Condition { param($s) (Get-Field $s 'tabsArea.memoryPressure') -eq 'critical' }
     Invoke-Mosaic 'unloadBackground' | Out-Null
     $null = Wait-State 'background tabs asleep under memory pressure' -Condition { param($s) [int](Get-Field $s 'tabsArea.asleep') -ge 2 }
     Invoke-Mosaic 'memoryPressure' 'normal' | Out-Null

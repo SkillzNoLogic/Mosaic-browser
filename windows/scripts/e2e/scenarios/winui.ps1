@@ -14,6 +14,13 @@ Register-Scenario -Area winui -Name 'starts and opens the automation pipe' -Tags
     Assert-True ($null -ne $window) 'Mosaic shows a window'
 }
 
+Register-Scenario -Area winui -Name 'the composed shell is in use (winui.shell = feature, not the fallback)' -Tags smoke -Todo 'WinUI 3 app replaces the WPF app' -Body {
+    $state = Get-MosaicState
+    $shell = [string](Require-Field $state 'winui.shell' -Owner 'winui')
+    Write-Step "winui.shell=$shell; shell.error='$(Get-Field $state 'shell.error')'"
+    Assert-Equal 'feature' $shell "winui.shell (the shell area's composed window; 'fallback' means it threw: $(Get-Field $state 'shell.error'))"
+}
+
 Register-Scenario -Area winui -Name 'window fits 1024x768 and reports its DPI' -Tags smoke -NoPipe -Todo 'Per-monitor DPI, resize/maximise/minimise, restores size and position, fits 1024x768 and 1366x768' -Body {
     $window = Get-MosaicMainWindow
     Assert-True ($null -ne $window) 'Mosaic has a visible main window'

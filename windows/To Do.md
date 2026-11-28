@@ -111,10 +111,10 @@ so every WinUI page is **compiled only**, and `FeatureMounts.Startup` (which cal
 - [ ] Idle CPU and memory with N tabs measured; sleeping tabs reduce memory
 
 ## qa — end-to-end checks
-- [ ] Scenario scripts for every area through the automation pipe, run on CI
-- [ ] Screenshot gallery artifact: every Mosaic and every settings page, light and dark
-- [ ] Crash and hang detection (Windows Error Reporting dumps collected as artifacts)
-- [ ] Accessibility scan of the UI Automation tree
+- [x] ~~Scenario scripts for every area through the automation pipe, run on CI~~ — `scripts/e2e` (140 scenarios: 121 per area with the macOS command names, gallery, accessibility, `area-suites` running the areas' own e2e scripts/tests); unknown commands / missing dump fields are reported pending, never passed. CI workflow `windows-e2e.yml` (x64 full, ARM64 smoke subset, framework self-test). Observed on CI against merged win-next: run 46153093228 (ARM64: 32 passed, 13 failed, 4 pending); against win2/winui before M1: 46137633830 (x64: winui 16/16). Results per area in `windows/docs/testing.md`
+- [~] Screenshot gallery artifact: every Mosaic and every settings page, light and dark — artifact `screenshot-gallery-<arch>` with `gallery/index.html` (presets x light/dark, 14 settings pages x light/dark, 16 overlays checked by a before/after image comparison, internal pages, plus the shell's `shellGallery`); observed on CI (46137633830: 4 items captured from the WinUI port, the rest pending then). Missing: a full gallery run on merged win-next (x64)
+- [x] ~~Crash and hang detection (Windows Error Reporting dumps collected as artifacts)~~ — `Enable-CrashDumps.ps1` (WER LocalDumps for Mosaic.exe, msedgewebview2.exe, firefox.exe), Crashpad/Gecko dumps and WER reports collected, IsHungAppWindow + pipe time-outs with a hang dump; artifact `crash-dumps-<arch>`. Self-test proves both on CI (46137633830, 46153093228: hang detected and dumped, FailFast crash detected with its WER dump). Found on CI: skeleton start-up crash 0xC000027B in Microsoft.UI.Xaml.dll (46136326850), Mosaic.exe crash at quit on ARM64 in CoreMessagingXP.dll (46153093228)
+- [x] ~~Accessibility scan of the UI Automation tree~~ — `lib/Accessibility.psm1`: unnamed interactive controls, not keyboard-focusable controls, Tab walk (not reached, unnamed Tab stops); reports `accessibility/<surface>.md/.json`. Observed on CI on the WinUI port (46137633830: Tab order of 14 stops, 3 unnamed focusable panes). Limitation: the windows-11-arm runner has a Windows set-up window in front, so the Tab walk cannot focus Mosaic there (reported, not counted)
 
 ## Deferred on purpose
 - *CrossWork* — on hold at the owner's request (as on macOS).

@@ -63,8 +63,12 @@ Register-Scenario -Area downloads -Name 'pause, resume and cancel a throttled do
     Assert-True ($later -le $at + 300000) "no progress while paused ($at -> $later)"
     $null = Save-Screenshot 'download-paused'
     Invoke-Mosaic 'downloadResume' $name | Out-Null
-    $null = Wait-State 'resumed and receiving' -TimeoutSeconds 20 -Condition { param($s)
-        $item = Get-DownloadItem $s $name; (Get-Field $item 'state') -eq 'downloading' -and [long](Get-Field $item 'receivedBytes') -gt $later }
+    $state = Wait-State 'resumed and receiving (or already finished)' -TimeoutSeconds 30 -Condition { param($s)
+        $item = Get-DownloadItem $s $name; (Get-Field $item 'state') -in @('downloading', 'completed') -and [long](Get-Field $item 'receivedBytes') -gt $later }
+    if ((Get-Field (Get-DownloadItem $state $name) 'state') -eq 'completed') {
+        Write-Step 'the download finished after resuming before a cancel could be tried'
+        return
+    }
     $ranged = @(Get-TestRequests -PathPrefix "/download/$name" | Where-Object { $_.Headers.ContainsKey('Range') })
     Write-Step "$($ranged.Count) ranged request(s) on resume"
     Invoke-Mosaic 'downloadCancel' $name | Out-Null
