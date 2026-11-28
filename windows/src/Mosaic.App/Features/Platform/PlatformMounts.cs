@@ -7,7 +7,7 @@ namespace Mosaic.App.Features.Platform;
 
 /// <summary>
 /// Plugs the platform area into the app: the Engine, Extensions, Languages and About &amp; Updates
-/// settings pages, the "extensions" toolbar component, the "Mozilla engine not installed" overlay,
+/// settings pages, the per-extension toolbar buttons (the shell's "extensionButtons" slot), the "Mozilla engine not installed" overlay,
 /// and a start-up hook that activates the platform services (safe engine switching, languages for
 /// Gecko, automation, the update schedule) and installs a downloaded update as the window closes.
 /// Registration only stores delegates: nothing here runs before the first window is shown.
@@ -24,7 +24,8 @@ internal static class PlatformMounts
         FeatureMounts.SettingsPages[SettingsCategory.Extensions] = model => new ExtensionsSettingsPage(model);
         FeatureMounts.SettingsPages[SettingsCategory.Languages] = model => new LanguagesSettingsPage(model);
         FeatureMounts.SettingsPages[SettingsCategory.About] = model => new AboutSettingsPage(model);
-        FeatureMounts.Components["extensions"] = model => new ExtensionToolbarButtons(model);
+        // The shell's Extensions component shows these, then its own manager button.
+        FeatureMounts.Components["extensionButtons"] = model => new ExtensionToolbarButtons(model);
         FeatureMounts.Overlays.Add(("platform.geckoMissing", model => new GeckoMissingOverlay(model)));
         FeatureMounts.Startup.Add(("platform", Start));
     }

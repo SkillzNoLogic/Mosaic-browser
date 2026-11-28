@@ -218,8 +218,11 @@ public sealed class PlatformEndToEndTests : IDisposable
         if (geckoMissing) return;
 
         // Languages: Gecko takes the list at once.
+        // (The Chromium tab goes first; switching it would start a safe switch, not a new Gecko page.)
         await app.OkAsync("languages", "fr-CH,de");
+        await app.OkAsync("closeTab");
         await app.OkAsync("engine", "gecko");
+        await app.UntilAsync(state => PlatformApp.SelectedTab(state)["engine"]!.GetValue<string>() == "gecko", "a Mozilla tab in front");
         await app.OkAsync("navigate", Page("/lang"));
         await app.UntilAsync(state => PlatformApp.SelectedTab(state) is var tab && tab["engine"]!.GetValue<string>() == "gecko"
             && tab["title"]!.GetValue<string>().StartsWith("lang=fr-CH,de", StringComparison.Ordinal), "Gecko to send the new Accept-Language", 90);
@@ -269,6 +272,56 @@ public sealed class PlatformEndToEndTests : IDisposable
         Assert.StartsWith("failed: Chromium could not load the page", refused["platform"]!["lastSwitch"]!.GetValue<string>());
         Assert.Equal("gecko", PlatformApp.SelectedTab(refused)["engine"]!.GetValue<string>());
         Assert.Contains("The page stays in Mozilla", refused["notice"]!.GetValue<string>());
+    }
+
+    [PlatformEndToEndFact]
+    public async Task ExtensionsPagePermissionsAndToolbarButtonOpenThePopupAsAMozillaTab()
+    {
+        // A small extension with a popup, permissions and a content script, as a zip.
+        var package = Path.Combine(root, "platform-test-extension.zip");
+        using (var archive = ZipFile.Open(package, ZipArchiveMode.Create))
+        {
+            void Add(string name, string text)
+            {
+                using var writer = new StreamWriter(archive.CreateEntry(name).Open());
+                writer.Write(text);
+            }
+            Add("manifest.json", """
+                {"manifest_version": 3, "name": "Platform Test", "version": "1.2.3", "description": "Mosaic's platform end-to-end test.",
+                 "permissions": ["storage", "tabs"], "host_permissions": ["https://example.org/*"],
+                 "action": {"default_popup": "popup.html", "default_title": "Platform Test"},
+                 "content_scripts": [{"matches": ["https://example.com/*"], "js": ["content.js"]}]}
+                """);
+            Add("popup.html", "<!doctype html><title>Platform Test popup</title><p>Popup</p>");
+            Add("content.js", "void 0;");
+        }
+
+        await using var app = new PlatformApp(Path.Combine(root, "data-extensions"));
+        await app.StartAsync();
+        if ((await app.PlatformAsync())["runtime"]!["missing"]!.GetValue<bool>()) return;  // needs Gecko
+
+        await app.OkAsync("installFile", package);
+        var installed = await app.UntilAsync(state => !state["extensionsBusy"]!.GetValue<bool>()
+            && state["platform"]!["extensionToolbar"]!.AsArray().Count == 1, "the extension to install", 90);
+        Assert.Equal("", installed["extensionError"]!.GetValue<string>());
+        var id = installed["platform"]!["extensionToolbar"]![0]!["id"]!.GetValue<string>();
+        var permissions = installed["platform"]!["extensionPermissions"]![id]!;
+        Assert.Equal(["storage", "tabs"], permissions["apis"]!.AsArray().Select(node => node!.GetValue<string>()));
+        Assert.Contains("https://example.org/*", permissions["sites"]!.AsArray().Select(node => node!.GetValue<string>()));
+        Assert.False(permissions["allSites"]!.GetValue<bool>());
+
+        await app.OkAsync("openSettings", "extensions");
+        await Task.Delay(1000);
+        await app.ScreenshotAsync("extensions-installed");
+        await app.OkAsync("closeSettings");
+        await app.ScreenshotAsync("extension-toolbar-button");
+
+        // The toolbar button opens the popup as a Mozilla tab.
+        await app.OkAsync("extensionToolbar", "0");
+        var popup = await app.UntilAsync(state => PlatformApp.SelectedTab(state) is var tab && tab["engine"]!.GetValue<string>() == "gecko"
+            && tab["url"]!.GetValue<string>().StartsWith("moz-extension://", StringComparison.Ordinal), "the popup in a Mozilla tab", 90);
+        Assert.EndsWith("/popup.html", PlatformApp.SelectedTab(popup)["url"]!.GetValue<string>());
+        await app.ScreenshotAsync("extension-popup-tab");
     }
 
     [PlatformEndToEndFact]
