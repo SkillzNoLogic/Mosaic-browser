@@ -194,6 +194,7 @@ jobs:
         with:
           sparse-checkout: |
             windows/scripts
+            windows/tests/Mosaic.Core.Tests/Library/Scenario
 
       - name: Download the package
         uses: actions/download-artifact@v8

@@ -38,7 +38,8 @@ public class LibraryIntegrationTests
         await library.RecordVisitAsync("https://swift.org/", "");
         await fixture.Time.AdvanceAsync(TimeSpan.FromSeconds(2));
         await library.Idle();
-        await TestLoop.Settle();
+        // The index is refreshed on the queue and applied on the UI loop a moment later.
+        for (var attempt = 0; attempt < 500 && library.TopSites(8).Count < 2; attempt++) await Task.Delay(10);
         Assert.Equal([("GitHub", "https://github.com/"), ("swift.org", "https://swift.org/")], library.TopSites(8));
     });
 
