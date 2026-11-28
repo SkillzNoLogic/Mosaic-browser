@@ -206,6 +206,17 @@ public sealed class SystemEndToEndTests(ITestOutputHelper output) : IDisposable
         Assert.True(menu["pageCovered"]!.GetValue<bool>());
         Assert.False(Do("contextMenuTest", "close")["open"]!.GetValue<bool>());
 
+        // Icons render (a screenshot for the artifact; Fluent or MDL2 per the runner).
+        if (Environment.GetEnvironmentVariable("GITHUB_WORKSPACE") is { Length: > 0 } workspace)
+        {
+            var shots = Path.Combine(workspace, "windows", "artifacts", "smoke");
+            Directory.CreateDirectory(shots);
+            Assert.True(Do("iconGallery")["ok"]!.GetValue<bool>());
+            Thread.Sleep(1000);
+            Do("screenshot", Path.Combine(shots, "system-icons.png"));
+            Do("iconGallery", "close");
+        }
+
         // Drops: the pipeline after OLE (a real drag needs a person).
         var dropped = Do("simulateDrop", "{\"text\":\"https://example.org/\"}");
         Assert.Equal("https://example.org/", dropped["targets"]![0]!.GetValue<string>());
