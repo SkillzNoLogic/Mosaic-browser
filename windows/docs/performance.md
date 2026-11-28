@@ -56,6 +56,11 @@ ARM64 on Cobalt 100), for reference: warm window shown 569 / 657 ms, quit 264 / 
 and 87 / 107 ms (Chromium), 1 Gecko page 651 / 628 MB, 1 Chromium page 353 / 318 MB, idle CPU
 with a Gecko page 24 / 60 % of one core, 226 / 235 MB on disk.
 
+Two runs of the same build (46157180240 and 46178198299) show how much the runners move: on
+ARM64 the cold window time was 2559 and 3609 ms, the cold first frame 3749 and 5705 ms, the warm
+first frame 1194 and 1406 ms; on x64 (same CPU both times) the warm first frame was 988 and
+889 ms. Warm medians are the steadiest numbers; cold ones on ARM64 the least.
+
 Memory varies between runs by up to ~70 MB on ARM64 (one Firefox sample was 519 MB instead of
 ~360 MB in run 46154381722; Mosaic.exe 240–305 MB depending on when the GC last ran), so single
 memory differences below that are noise; the budgets allow for it. The x64 runners' CPUs differ
@@ -158,9 +163,9 @@ in the winui area's files (see "Call sites").
 statistic exceeds `max`. `metric#p90` puts a second budget on the same metric. A metric a run
 did not produce is "not measured" and fails only with `"required": true`.
 
-**How the numbers are chosen.** From the CI baseline (run named in `measuredIn`, currently
-46157180240, the composed shell): time budgets are the median (or p90) + 30 % (rounded up to
-50 ms), at least + 150 ms, because hosted runners vary by 10–30 % between runs (different x64 CPUs);
+**How the numbers are chosen.** From two CI runs of the same build (`measuredIn`: 46157180240
+and 46178198299, the composed shell, ReadyToRun), taking the higher of the two: time budgets
+are that median (or p90) + 30 % (rounded up to 50 ms), at least + 150 ms, because hosted runners vary by 10–30 % between runs (different x64 CPUs);
 memory budgets + 20 % over the highest of the run's samples and the two previous runs' medians,
 rounded up to 10 MB (memory moves by up to ~70 MB between runs); idle CPU with Chromium an absolute 3 % of
 one core; idle CPU with Gecko the highest sample + 30 % for now (a known regression, below:
