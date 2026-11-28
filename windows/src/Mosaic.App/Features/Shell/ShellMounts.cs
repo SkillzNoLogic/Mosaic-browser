@@ -75,6 +75,8 @@ internal static class ShellMounts
         {
             ["rendered"] = root.IsLoaded,
             ["visibleTheme"] = root.ActualTheme.ToString(),
+            ["pageFullScreen"] = root.PageFullScreen,
+            ["chromeHidden"] = root.PageFullScreen,
             ["rebuilds"] = root.RebuildCount,
             ["theme"] = root.IsDark ? "dark" : "light",
             ["backdrop"] = root.BackdropKind,

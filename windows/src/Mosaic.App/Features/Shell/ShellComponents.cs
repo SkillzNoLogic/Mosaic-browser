@@ -378,6 +378,12 @@ internal sealed class ShellComponents(ShellRoot shell)
             search.Items.Add(item);
         }
         items.Add(search);
+        // Other areas' sections: the engine area's page commands (find, zoom, print, PDF, devtools…).
+        foreach (var section in ShellMenus.For(Model))
+        {
+            items.Add(new MenuFlyoutSeparator());
+            foreach (var item in section) items.Add(item);
+        }
         items.Add(new MenuFlyoutSeparator());
         items.Add(Item("Extensions", "puzzlepiece.extension", () => Model.ShowSettings(SettingsCategory.Extensions), "Ctrl+Shift+X"));
         items.Add(Item("Settings", "gearshape", () => Model.ShowSettings(), "Ctrl+,"));

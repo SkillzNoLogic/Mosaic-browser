@@ -80,6 +80,8 @@ public sealed class ShellRoot : Grid
 
     public int TitleBarPassthroughCount => titleBar.PassthroughCount;
 
+    public bool PageFullScreen => window.IsPageFullScreen;
+
     public string BackdropKind => window.EffectiveMaterial ?? backdropKind ?? "Solid";
 
     private readonly WindowApi window;
@@ -91,6 +93,7 @@ public sealed class ShellRoot : Grid
         titleBar = new TitleBarBridge(window);
         this.window = new WindowApi(window);
         this.window.OnMaterialChanged(ScheduleRebuild);
+        this.window.OnPageFullScreenChanged(() => DispatcherQueue.TryEnqueue(ScheduleRebuild));
         components = new ShellComponents(this);
         ShellUi.RegisterGlyphs();
         AutomationProperties.SetName(this, "Mosaic");
@@ -328,6 +331,22 @@ public sealed class ShellRoot : Grid
         startHost.Background = NewTabBackground(layout);
 
         BuildPeek(plan);
+        if (window.IsPageFullScreen)
+        {
+            // Page full screen (engine area): only the page, edge to edge.
+            titleRowHost.Visibility = Visibility.Collapsed;
+            headerHost.Visibility = Visibility.Collapsed;
+            foreach (var column in ColumnDefinitions.Where((_, i) => i != MainColumn)) column.Width = new GridLength(0);
+            peekHost.Children.Clear();
+            foreach (var host in new[] { pageHost, settingsHost, internalHost, startHost })
+            {
+                host.Margin = new Thickness(0);
+                host.CornerRadius = new CornerRadius(0);
+            }
+            glow.BorderThickness = new Thickness(0);
+            return plan;
+        }
+        headerHost.Visibility = Visibility.Visible;
         titleBar.Attach(captionRow, plan.CaptionRowHeight, Theme);
         return plan;
     }
