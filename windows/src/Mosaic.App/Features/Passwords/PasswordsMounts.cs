@@ -27,10 +27,7 @@ internal static class PasswordsMounts
     private static Window? window;
     private static DateTimeOffset lastShortcut = DateTimeOffset.MinValue;
 
-    /// <summary>
-    /// Opens Settings › Passwords &amp; Autofill. The shell can replace this with its own (it
-    /// owns the settings view); until then the page opens in a dialog over the window.
-    /// </summary>
+    /// <summary>Opens Settings › Passwords &amp; Autofill; by default the shell's Settings view in the window.</summary>
     public static Action<BrowserModel>? OpenSettings { get; set; }
 
 #pragma warning disable CA2255 // The feature-mount pattern: only stores delegates (windows/AGENTS.md).
@@ -52,7 +49,7 @@ internal static class PasswordsMounts
         WindowHandle = WinRT.Interop.WindowNative.GetWindowHandle(mainWindow);
         var passwords = model.Passwords; // connects to Gecko: event subscriptions only
         passwords.Unlock.Verify = reason => WindowsUserCheck.VerifyAsync(WindowHandle, reason);
-        passwords.SettingsRequested += () => (OpenSettings ?? ShowSettingsDialog)(model);
+        passwords.SettingsRequested += () => (OpenSettings ?? (m => m.ShowSettings(SettingsCategory.Passwords)))(model);
         var bridge = new ChromiumPasswordBridge(model);
         passwords.Chromium = bridge;
         _ = bridge.StartAsync();
@@ -80,40 +77,6 @@ internal static class PasswordsMounts
             _ = model.Passwords.FillSelectedAsync();
         };
         root.KeyboardAccelerators.Add(shortcut);
-    }
-
-    private static Popup? settingsPopup;
-
-    /// <summary>
-    /// Until the shell's Settings view is wired to <see cref="OpenSettings"/>, the page opens in
-    /// a popup over the whole window (so its own dialogs, which need the window, still work).
-    /// </summary>
-    private static void ShowSettingsDialog(BrowserModel model)
-    {
-        if (settingsPopup is { IsOpen: true } || window?.Content?.XamlRoot is not { } root) return;
-        var done = new Button { Content = "Done", Style = PasswordsUi.Style("AccentButtonStyle"), HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(16) };
-        var layout = new Grid
-        {
-            Width = root.Size.Width,
-            Height = root.Size.Height,
-            Background = PasswordsUi.Brush("SolidBackgroundFillColorBaseBrush"),
-        };
-        layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        layout.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-        layout.Children.Add(done);
-        var page = new PasswordsSettingsPage(model);
-        Grid.SetRow(page, 1);
-        layout.Children.Add(page);
-        var popup = new Popup { Child = layout, XamlRoot = root };
-        done.Click += (_, _) => popup.IsOpen = false;
-        popup.Closed += (_, _) =>
-        {
-            FeatureMounts.CoverPage("passwords.settings", false);
-            settingsPopup = null;
-        };
-        settingsPopup = popup;
-        FeatureMounts.CoverPage("passwords.settings", true);
-        popup.IsOpen = true;
     }
 
     /// <summary>

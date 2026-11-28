@@ -19,18 +19,15 @@ public static class ProductivityIntegration
 
     /// <summary>
     /// The most visited sites, best first, for Speed Dial: at most the given number of (title,
-    /// address) pairs. Called on the UI thread; the library looks them up off it.
+    /// address) pairs, instantly (the library's in-memory index; empty until it has loaded).
+    /// The library sets it; this default asks the library directly.
     /// </summary>
-    public static Func<BrowserModel, int, Task<IReadOnlyList<(string Title, string Url)>>>? TopSites { get; set; } = LibraryTopSitesAsync;
+    public static Func<BrowserModel, int, IReadOnlyList<(string Title, string Url)>>? TopSites { get; set; } =
+        (model, limit) => model.Library.TopSites(limit);
 
     /// <summary>Opens one of Mosaic's own pages (<c>mosaic://&lt;host&gt;</c>) the shell's way (reusing a New Tab page).</summary>
     public static Action<BrowserModel, string> OpenInternalPage { get; set; } = (model, host) => model.OpenInternalPage(host);
 
-    private static async Task<IReadOnlyList<(string Title, string Url)>> LibraryTopSitesAsync(BrowserModel model, int limit)
-    {
-        var sites = await model.Library.TopSitesAsync(limit);
-        return [.. sites.Select(site => (site.Title, site.Url ?? site.Value))];
-    }
 }
 
 /// <summary>
@@ -49,33 +46,9 @@ internal static class IntegrationPaletteActions
         ShortcutCommands.Stop, ShortcutCommands.ToggleEngine, ShortcutCommands.NextSearchEngine, ShortcutCommands.ToggleBlocker,
         ShortcutCommands.ReaderView, ShortcutCommands.Back, ShortcutCommands.Forward, ShortcutCommands.NextTab,
         ShortcutCommands.PreviousTab, ShortcutCommands.Extensions, ShortcutCommands.CommandPalette, ShortcutCommands.SelectLastTab,
-        IntegrationShortcuts.Settings,
+        IntegrationShortcuts.Settings, IntegrationShortcuts.NewPrivateTab, IntegrationShortcuts.ClearBrowsingData,
         .. Enumerable.Range(1, 8).Select(ShortcutCommands.SelectTab),
     ];
-
-    /// <summary>The library's bookmarks and history for what is typed (in memory, no database work).</summary>
-    public static IEnumerable<PaletteAction> LibrarySearch(BrowserModel model, string query)
-    {
-        foreach (var suggestion in model.Library.Suggestions(query))
-        {
-            var kind = suggestion.Kind switch
-            {
-                Library.SuggestionKind.Bookmark => PaletteKind.Bookmark,
-                Library.SuggestionKind.History => PaletteKind.History,
-                _ => (PaletteKind?)null,  // open tabs are listed by the palette itself; searches are its fallback
-            };
-            if (kind is not { } k || suggestion.IsRemote) continue;
-            var url = suggestion.Url ?? suggestion.Value;
-            yield return new PaletteAction($"{k.Id()}:{url}", suggestion.Title.Length > 0 ? suggestion.Title : url,
-                () => model.OpenFromProductivity(url))
-            {
-                Subtitle = url,
-                Icon = k == PaletteKind.Bookmark ? "star" : "clock",
-                Kind = k,
-                Boost = k == PaletteKind.Bookmark ? 3 : 0,
-            };
-        }
-    }
 
     public static IEnumerable<PaletteAction> Actions(BrowserModel model)
     {
@@ -107,6 +80,18 @@ internal static class IntegrationPaletteActions
                 Keywords = ["workspace", "space"], Icon = "square.grid.2x2",
             });
         }
+
+        // Privacy area.
+        items.Add(new PaletteAction("privacy.privateTab", "New Private Tab", () => model.NewPrivateTab())
+        {
+            Keywords = ["incognito", "inprivate", "private"], Icon = "eyeglasses",
+            Shortcut = model.Productivity.Shortcuts.Combo(IntegrationShortcuts.NewPrivateTab),
+        });
+        items.Add(new PaletteAction("privacy.clear", "Clear Browsing Data…", model.ShowClearBrowsingDataDialog)
+        {
+            Keywords = ["history", "cookies", "cache", "delete"], Icon = "trash",
+            Shortcut = model.Productivity.Shortcuts.Combo(IntegrationShortcuts.ClearBrowsingData),
+        });
 
         // Shell.
         foreach (var preset in Enum.GetValues<MosaicPresetID>())

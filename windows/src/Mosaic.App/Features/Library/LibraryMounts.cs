@@ -20,8 +20,8 @@ namespace Mosaic.App.Features.Library;
 internal static class LibraryMounts
 {
     /// <summary>
-    /// Opens Settings at the Search page. The shell owns Settings; until it offers a way to open
-    /// a category, this stays null and "libraryOpen search-settings" does nothing visible.
+    /// The shell's way to open Settings › Search (set by the shell's mounts). The library's Core
+    /// already opens it with <c>model.ShowSettings</c>; this runs afterwards when set.
     /// </summary>
     public static Action<BrowserModel>? OpenSearchSettings { get; set; }
 
@@ -39,6 +39,7 @@ internal static class LibraryMounts
         FeatureMounts.Components["readingListPage"] = model => PageButton(model, LibraryPage.ReadingList, "eyeglasses", "Reading List");
         FeatureMounts.Startup.Add(("library", Start));
         LibraryAutomation.Register();
+        LibraryIntegration.Register();  // address field, command palette, Speed Dial
     }
 
     private static void Start(BrowserModel model, Window window)

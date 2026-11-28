@@ -32,6 +32,8 @@ internal static class IntegrationShortcuts
     public const string ShowHistory = "History/Show All History";
     public const string Downloads = "Window/Downloads";
     public const string FillPassword = "Edit/Fill Password";
+    public const string NewPrivateTab = "File/New Private Tab";
+    public const string ClearBrowsingData = "History/Clear Browsing Data…";
 
     public static IEnumerable<(ShortcutCommand, Action<BrowserModel>, Func<BrowserModel, bool>?)> Commands()
     {
@@ -53,6 +55,11 @@ internal static class IntegrationShortcuts
         yield return (new(PreviousWorkspace, "Previous Workspace", "Tab", new KeyCombo(KeyCombo.Left, ctrl | alt)),
             model => model.SelectAdjacentWorkspace(-1), model => model.Workspaces.Count > 1);
         yield return (new(NewWorkspace, "New Workspace", "Tab", new KeyCombo('N', ctrl | alt)), model => model.CreateWorkspace(), null);
+
+        // Privacy: Ctrl+Shift+N (Chrome and Edge), Ctrl+Shift+Delete.
+        yield return (new(NewPrivateTab, "New Private Tab", "File", KeyCombo.CtrlShift('N')), model => model.NewPrivateTab(), null);
+        yield return (new(ClearBrowsingData, "Clear Browsing Data…", "History", KeyCombo.CtrlShift(KeyCombo.Delete)),
+            model => model.ShowClearBrowsingDataDialog(), null);
 
         // Library
         yield return (new(BookmarkPage, "Bookmark This Page", "Bookmarks", KeyCombo.Ctrl('D')),

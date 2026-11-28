@@ -18,15 +18,11 @@ internal sealed class TabsSettingsPage : UserControl
     private readonly ToggleSwitch keepPinned = new() { OnContent = "", OffContent = "" };
     private readonly ToggleSwitch protectPinned = new() { OnContent = "", OffContent = "" };
     private readonly ToggleSwitch offerSwitch = new() { OnContent = "", OffContent = "" };
-    private readonly NumberBox recentLimit = new()
-    {
-        Minimum = TabSettings.RecentlyClosedRange.Min,
-        Maximum = TabSettings.RecentlyClosedRange.Max,
-        SmallChange = 5,
-        LargeChange = 10,
-        SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Inline,
-        MinWidth = 130,
-    };
+    /// <summary>
+    /// A list of counts rather than a NumberBox: one keyboard stop that takes focus and is named
+    /// (a NumberBox's spin buttons are never focusable, which the accessibility scan flags).
+    /// </summary>
+    private readonly ComboBox recentLimit = new() { MinWidth = 130 };
     private readonly TextBlock recentCount = new() { VerticalAlignment = VerticalAlignment.Center };
     private readonly Button clearRecent = new() { Content = "Clear" };
     private readonly Border previousSessionRow;
@@ -50,9 +46,9 @@ internal sealed class TabsSettingsPage : UserControl
         keepPinned.Toggled += (_, _) => Change(s => s with { KeepPinnedTabs = keepPinned.IsOn });
         protectPinned.Toggled += (_, _) => Change(s => s with { ProtectPinnedTabs = protectPinned.IsOn });
         offerSwitch.Toggled += (_, _) => Change(s => s with { OfferSwitchToOpenTab = offerSwitch.IsOn });
-        recentLimit.ValueChanged += (_, args) =>
+        recentLimit.SelectionChanged += (_, _) =>
         {
-            if (!double.IsNaN(args.NewValue)) Change(s => s with { RecentlyClosedLimit = (int)Math.Round(args.NewValue) });
+            if (recentLimit.SelectedItem is ComboBoxItem { Tag: int value }) Change(s => s with { RecentlyClosedLimit = value });
         };
         clearRecent.Click += (_, _) => model.ClearRecentlyClosed();
         AutomationProperties.SetName(clearRecent, "Clear recently closed tabs");
@@ -76,6 +72,8 @@ internal sealed class TabsSettingsPage : UserControl
             },
             Margin = new Thickness(0, 4, 0, 0),
         };
+        // Its content is an icon and a text block, from which no automation name is derived.
+        AutomationProperties.SetName(newWorkspace, "New workspace");
         newWorkspace.Click += (_, _) => model.CreateWorkspace(switchTo: false);
 
         var content = new StackPanel();
@@ -154,7 +152,7 @@ internal sealed class TabsSettingsPage : UserControl
             keepPinned.IsEnabled = settings.Startup == TabStartup.StartPage;
             protectPinned.IsOn = settings.ProtectPinnedTabs;
             offerSwitch.IsOn = settings.OfferSwitchToOpenTab;
-            recentLimit.Value = settings.RecentlyClosedLimit;
+            FillRecentLimit(settings.RecentlyClosedLimit);
             recentCount.Text = model.RecentlyClosedItems.Count.ToString(global::System.Globalization.CultureInfo.CurrentCulture);
             clearRecent.IsEnabled = model.RecentlyClosedItems.Count > 0;
             previousSessionRow.Visibility = model.PreviousSession is null ? Visibility.Collapsed : Visibility.Visible;
@@ -166,6 +164,21 @@ internal sealed class TabsSettingsPage : UserControl
         {
             updating = false;
         }
+    }
+
+    /// <summary>5, 10, … 100, plus the stored value if it is not one of those.</summary>
+    private void FillRecentLimit(int current)
+    {
+        var choices = Enumerable.Range(1, TabSettings.RecentlyClosedRange.Max / 5).Select(n => n * 5)
+            .Where(n => n >= TabSettings.RecentlyClosedRange.Min).ToList();
+        if (!choices.Contains(current)) choices = [.. choices.Append(current).Order()];
+        var existing = recentLimit.Items.OfType<ComboBoxItem>().Select(item => (int)item.Tag).ToList();
+        if (!existing.SequenceEqual(choices))
+        {
+            recentLimit.Items.Clear();
+            foreach (var choice in choices) recentLimit.Items.Add(new ComboBoxItem { Content = choice.ToString(global::System.Globalization.CultureInfo.CurrentCulture), Tag = choice });
+        }
+        recentLimit.SelectedIndex = choices.IndexOf(current);
     }
 
     private void RebuildWorkspaces()

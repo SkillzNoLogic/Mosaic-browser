@@ -138,7 +138,11 @@ public sealed class PasswordManagerTests : IDisposable
         SignIn(tab, "alice", "pw", isPrivate: true);
         Assert.Null(passwords.PromptFor(tab));
 
-        // The privacy area's flag (or the automation stand-in) has the same effect.
+        // The privacy area's flag (the model's IsPrivateTab) and the automation stand-in have the same effect.
+        fixture.Model.IsPrivateTab = t => ReferenceEquals(t, tab);
+        Gecko(tab, """{"kind":"submit","doc":"y","username":"alice","password":"pw","confirmed":true}""");
+        Assert.Null(passwords.PromptFor(tab));
+        fixture.Model.IsPrivateTab = _ => false;
         passwords.SimulatedPrivateTabs.Add(tab.Id);
         Gecko(tab, """{"kind":"submit","doc":"x","username":"alice","password":"pw","confirmed":true}""");
         Assert.Null(passwords.PromptFor(tab));

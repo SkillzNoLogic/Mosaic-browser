@@ -43,22 +43,37 @@ public sealed class SpeedDialModel
         }
     }
 
-    /// <summary>Pinned sites, then the library's top sites as last looked up (see <see cref="RefreshTopSitesAsync"/>).</summary>
-    public (IReadOnlyList<SpeedDialSite> Pinned, IReadOnlyList<SpeedDialSite> TopSites) Tiles() =>
-        (dial.Pinned, dial.VisibleTopSites(topSiteCandidates, TopSiteLimit));
+    /// <summary>Pinned sites, then the library's most visited sites (looked up now; instant).</summary>
+    public (IReadOnlyList<SpeedDialSite> Pinned, IReadOnlyList<SpeedDialSite> TopSites) Tiles()
+    {
+        topSiteCandidates = CurrentTopSites();
+        return (dial.Pinned, dial.VisibleTopSites(topSiteCandidates, TopSiteLimit));
+    }
 
-    /// <summary>Asks the library for the most visited sites (off the UI thread); <see cref="Changed"/> follows when they differ.</summary>
+    private IReadOnlyList<(string Title, string Url)> CurrentTopSites()
+    {
+        if (!dial.ShowsTopSites || ProductivityIntegration.TopSites is not { } topSites) return [];
+        try { return topSites(model, TopSiteLimit * 2); }
+        catch (Exception) { return []; }
+    }
+
+    /// <summary>
+    /// The library fills its index in the background after start: looks again a few times, and
+    /// raises <see cref="Changed"/> when the most visited sites differ from what was drawn.
+    /// </summary>
     public Task RefreshTopSitesAsync() => refreshingTopSites is { IsCompleted: false } running ? running : refreshingTopSites = RefreshCoreAsync();
 
     private async Task RefreshCoreAsync()
     {
-        if (!dial.ShowsTopSites || ProductivityIntegration.TopSites is not { } topSites) return;
-        IReadOnlyList<(string Title, string Url)> found;
-        try { found = await topSites(model, TopSiteLimit * 2); }
-        catch (Exception) { return; }
-        if (found.SequenceEqual(topSiteCandidates)) return;
-        topSiteCandidates = found;
-        Changed?.Invoke();
+        foreach (var delay in new[] { 0, 1500, 3000, 6000 })
+        {
+            if (delay > 0) await Task.Delay(TimeSpan.FromMilliseconds(delay), model.ProductivityTime);
+            var found = CurrentTopSites();
+            if (found.SequenceEqual(topSiteCandidates)) continue;
+            topSiteCandidates = found;
+            Changed?.Invoke();
+            return;
+        }
     }
 
     /// <exception cref="SpeedDialException">Not a web address, or already pinned.</exception>

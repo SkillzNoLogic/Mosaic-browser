@@ -83,6 +83,7 @@ public static class IconGlyphs
         ["book"] = E(0xE82D),                              // Dictionary (open book)
         ["briefcase"] = E(0xE821),                         // Work
         ["camera"] = E(0xE722),                            // Camera
+        ["camera.viewfinder"] = E(0xE722),                 // Camera (engine: screenshots)
         ["cart"] = E(0xE7BF),                              // ShoppingCart
         ["checkmark"] = E(0xE73E),                         // CheckMark
         ["checkmark.circle"] = E(0xE930),                  // Completed
@@ -153,6 +154,7 @@ public static class IconGlyphs
         ["macwindow.badge.plus"] = E(0xE78B),              // NewWindow
         ["macwindow.on.rectangle"] = E(0xE8A7),            // OpenInNewWindow (pop-ups)
         ["magnifyingglass"] = E(0xE721),                   // Search
+        ["plus.magnifyingglass"] = E(0xE8A3),              // ZoomIn (engine: zoom in)
         ["magnifyingglass.circle"] = E(0xE721),            // Search
         ["menubar.rectangle"] = E(0xE8A4),                 // Bookmarks (bookmarks bar)
         ["mic"] = E(0xE720),                               // Microphone
@@ -183,6 +185,7 @@ public static class IconGlyphs
         ["rectangle.and.text.magnifyingglass"] = E(0xE721),// Search (find in page)
         ["rectangle.inset.filled.on.rectangle"] = E(0xE7F4), // TVMonitor (screen sharing)
         ["rectangle.stack.badge.plus"] = E(0xF168),        // GroupList (new tab group)
+        ["rectangle.split.3x1"] = E(0xF740),               // Split20 (columns; used by the Windows canvas)
         ["rectangle.topthird.inset.filled"] = E(0xE737),   // Favicon (tab strip)
         ["shield"] = E(0xEA18),                            // Shield
         ["shield.lefthalf.filled"] = E(0xEA18),            // Shield (blocker on)
@@ -237,6 +240,7 @@ public static class IconGlyphs
         ["find"] = E(0xE721),                              // Search
         ["newtab"] = E(0xE710),                            // Add
         ["newwindow"] = E(0xE78B),                         // NewWindow
+        ["window"] = E(0xE737),                            // Favicon (a browser window)
         ["private"] = E(0xE727),                           // InPrivate
         ["tabs"] = E(0xE737),                              // Favicon
         ["tabs.vertical"] = E(0xE8A0),                     // OpenPane
@@ -341,7 +345,7 @@ public static class IconGlyphs
     public static readonly IReadOnlyList<string> SemanticNames =
     [
         "back", "forward", "reload", "stop", "home", "add", "close", "more", "menu", "settings",
-        "search", "find", "newtab", "newwindow", "private", "tabs", "tabs.vertical", "workspace",
+        "search", "find", "newtab", "newwindow", "window", "private", "tabs", "tabs.vertical", "workspace",
         "collections", "split", "sidebar", "download", "downloads", "upload", "favorite",
         "favorite.fill", "bookmarks", "history", "readinglist", "reader", "extensions",
         "passwords", "blocker", "blocker.off", "permissions", "notifications", "popups", "share",

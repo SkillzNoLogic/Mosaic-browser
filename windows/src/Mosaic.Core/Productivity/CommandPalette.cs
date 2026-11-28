@@ -135,9 +135,13 @@ public sealed class CommandPalette : ObservableObject
     public IReadOnlyList<PaletteAction> ComputeResults(string text)
     {
         var trimmed = text.Trim();
-        var all = Candidates(trimmed);
+        // Two areas may offer the same row (one id): the first one counts.
         var byId = new Dictionary<string, PaletteAction>();
-        foreach (var action in all) byId.TryAdd(action.Id, action);
+        var all = new List<PaletteAction>();
+        foreach (var action in Candidates(trimmed))
+        {
+            if (byId.TryAdd(action.Id, action)) all.Add(action);
+        }
         var ranked = PaletteRanker.Rank(
             all.Select(a => new PaletteCandidate(a.Id, a.Title, [.. a.Keywords, a.Subtitle ?? ""], a.Boost)).ToList(),
             trimmed, recents.Ids, ResultLimit);

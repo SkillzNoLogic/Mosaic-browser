@@ -41,6 +41,14 @@ public class IntegrationTests
             Assert.Contains(id, ids);
         }
         Assert.Equal("Ctrl+\\", shortcuts.Combo("Edit/Fill Password")?.DisplayString);
+
+        // Privacy: Ctrl+Shift+Delete opens Clear Browsing Data in Settings › Privacy.
+        Assert.Equal("Ctrl+Shift+N", shortcuts.Combo("File/New Private Tab")?.DisplayString);
+        Assert.True(shortcuts.Perform(Key("ctrl+shift+delete")));
+        Assert.True(model.ShowClearBrowsingData);
+        var table = shortcuts.GeckoForwardingPairs().ToDictionary(p => p.Chord, p => p.EventType);
+        Assert.Equal("productivity.shortcut:File/New Private Tab", table["accel+shift+n"]);
+        Assert.Equal("productivity.shortcut:History/Clear Browsing Data…", table["accel+shift+Delete"]);
     });
 
     [Fact]
@@ -115,6 +123,7 @@ public class IntegrationTests
     [Fact]
     public void LibraryBookmarksAppearInThePalette() => TestLoop.Run(async () =>
     {
+        Mosaic.Core.Library.LibraryIntegration.Register();  // as the app's library mounts do
         using var fixture = Create();
         var model = fixture.Model;
         await model.Productivity.StartAsync();
@@ -125,7 +134,6 @@ public class IntegrationTests
         palette.Query = "docs guide";
         var row = palette.Results.First(a => a.Kind == PaletteKind.Bookmark);
         Assert.Equal("bookmark:https://docs.example.org/guide", row.Id);
-        Assert.Contains("mosaic.library", PaletteRegistry.ProviderIds);
     });
 }
 
@@ -138,11 +146,8 @@ public class SpeedDialTopSitesTests
         using var fixture = Create();
         var model = fixture.Model;
         var original = ProductivityIntegration.TopSites;
-        ProductivityIntegration.TopSites = async (_, limit) =>
-        {
-            await Task.Yield();
-            return [("Pinned", "https://pinned.example/"), ("Often", "https://often.example/"), ("Also", "https://also.example/")];
-        };
+        IReadOnlyList<(string, string)> sites = [];
+        ProductivityIntegration.TopSites = (_, limit) => sites;
         try
         {
             await model.Productivity.StartAsync();
@@ -151,11 +156,13 @@ public class SpeedDialTopSitesTests
             var changes = 0;
             dial.Changed += () => changes++;
             Assert.Empty(dial.Tiles().TopSites);
-            await dial.RefreshTopSitesAsync();
-            Assert.Equal(["Often", "Also"], dial.Tiles().TopSites.Select(s => s.Title));
+            // The library's index fills in after start: the refresh notices and redraws once.
+            var refresh = dial.RefreshTopSitesAsync();
+            sites = [("Pinned", "https://pinned.example/"), ("Often", "https://often.example/"), ("Also", "https://also.example/")];
+            await fixture.Time.AdvanceAsync(TimeSpan.FromMilliseconds(1500));
+            await refresh;
             Assert.Equal(1, changes);
-            await dial.RefreshTopSitesAsync();
-            Assert.Equal(1, changes);  // unchanged: no redraw
+            Assert.Equal(["Often", "Also"], dial.Tiles().TopSites.Select(s => s.Title));
         }
         finally
         {

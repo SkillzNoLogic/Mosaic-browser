@@ -154,12 +154,12 @@ public sealed class DefaultBrowserRegistration
     }
 }
 
-/// <summary>Mosaic's standing as the user's browser.</summary>
-/// <param name="Registered">Mosaic's capabilities are registered for this user.</param>
-/// <param name="RegisteredForThisCopy">…and the open command points at this Mosaic.exe.</param>
-/// <param name="Choices">The user's ProgID for each scheme and extension Mosaic registers (null: none chosen).</param>
-/// <param name="IsDefault">Mosaic is the user's choice for both http and https.</param>
-/// <param name="DefaultFor">File extensions Mosaic is the user's choice for.</param>
+/// <summary>
+/// Mosaic's standing as the user's browser: <c>Registered</c> (capabilities registered for this
+/// user), <c>RegisteredForThisCopy</c> (and the open command points at this Mosaic.exe),
+/// <c>Choices</c> (the user's ProgID per scheme/extension; null when none chosen),
+/// <c>IsDefault</c> (the choice for both http and https), <c>DefaultFor</c> (extensions).
+/// </summary>
 public sealed record DefaultBrowserStatus(
     string AppName,
     bool Registered,

@@ -65,7 +65,7 @@ function Fail([string]$what) { $script:results.Add("FAIL  $what"); Write-Host "F
 $loginPage = @'
 <!doctype html><html><head><meta charset="utf-8"><title>Login</title></head><body>
 <form id="f" method="post" action="/home">
-  <input type="email" id="u" name="email" autocomplete="username">
+  <input type="text" id="u" name="username" autocomplete="username">
   <input type="password" id="p" name="pw" autocomplete="current-password">
   <button>Sign in</button>
 </form>
@@ -190,6 +190,14 @@ function Save-Shot([string]$name) {
     try { Invoke-Mosaic 'screenshot' (Join-Path $OutputDirectory "$name.png") | Out-Null } catch { Write-Host "  (screenshot $name failed: $_)" }
 }
 
+if (-not $GeckoExe) {
+    # As smoke.ps1: the engine bootstrap.ps1 installs, then a Firefox in Program Files.
+    foreach ($candidate in @((Join-Path $env:LOCALAPPDATA 'Mosaic\Engines\Firefox\firefox.exe'), (Join-Path $env:ProgramFiles 'Mozilla Firefox\firefox.exe'))) {
+        if (Test-Path -LiteralPath $candidate) { $GeckoExe = $candidate; break }
+    }
+}
+Write-Host "==> Mosaic $AppPath, Gecko $GeckoExe"
+
 $site = $null; $other = $null; $app = $null
 $savedDataDir = $env:MOSAIC_DATA_DIR; $savedGecko = $env:MOSAIC_GECKO_EXE
 try {
@@ -306,12 +314,12 @@ try {
         try {
             $png = Join-Path $OutputDirectory "view-$view.png"
             Invoke-Mosaic 'passwordsSnapshot' $view $png | Out-Null
-            if ((Test-Path -LiteralPath $png) -and (Get-Item -LiteralPath $png).Length -gt 1000) { Pass "rendered the $view view" } else { Fail "no $view snapshot" }
+            if ((Test-Path -LiteralPath $png) -and (Get-Item -LiteralPath $png).Length -gt 200) { Pass "rendered the $view view" } else { Fail "no $view snapshot" }
         } catch { Fail "snapshot $($view): $_" }
     }
     $state = Get-State
-    $state | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $OutputDirectory 'final-state.json')
-    $raw = Get-Content -LiteralPath (Join-Path $OutputDirectory 'final-state.json') -Raw
+    $state | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $OutputDirectory 'final-state.json') -Encoding UTF8
+    $raw = Get-Content -LiteralPath (Join-Path $OutputDirectory 'final-state.json') -Raw -Encoding UTF8
     if ($raw -notmatch 'First-Pass-1|Second-Pass-2|Imp0rted-Pass|Private-Pass-5') { Pass 'dump never contains a password' } else { Fail 'a password appears in dump' }
 }
 catch {

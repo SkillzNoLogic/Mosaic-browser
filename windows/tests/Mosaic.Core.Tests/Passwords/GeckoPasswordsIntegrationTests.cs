@@ -122,7 +122,8 @@ public sealed class GeckoPasswordsIntegrationTests : IDisposable
         var same = await UntilAsync(m => m.Kind == PasswordPageMessage.MessageKind.Submit && m.Frame == PasswordPageMessage.FrameKind.SameOrigin, "the same-origin frame's sign-in");
         Assert.Equal("sam", same.Username);
         // …and the cross-origin frame (another port: another origin) never gets through, although it submitted too.
-        await Eventually.TrueAsync(() => other.FrameSubmits > 0, 30, "the cross-origin frame never submitted");
+        await Eventually.TrueAsync(() => other.FrameSubmits > 0, 30,
+            $"the cross-origin frame never submitted (frames served: {other.FramesServed} cross-origin, {site.FramesServed} same-origin; same-origin submits: {site.FrameSubmits})");
         await Task.Delay(1000);
         received.AddRange(PasswordManager.DecodeGeckoEvents(await gecko.CallAsync("passwordsTake")));
         Assert.DoesNotContain(received, m => m.Origin?.String == other.Origin || m.Frame == PasswordPageMessage.FrameKind.CrossOrigin || m.Username == "eve");
@@ -156,6 +157,7 @@ public sealed class GeckoPasswordsIntegrationTests : IDisposable
     {
         private readonly TcpListener listener = new(IPAddress.Loopback, 0);
         private int frameSubmits;
+        private int framesServed;
 
         public LoginServer()
         {
@@ -167,6 +169,7 @@ public sealed class GeckoPasswordsIntegrationTests : IDisposable
         public string Origin { get; }
         public string Url => Origin + "/";
         public int FrameSubmits => Volatile.Read(ref frameSubmits);
+        public int FramesServed => Volatile.Read(ref framesServed);
 
         private async Task AcceptAsync()
         {
@@ -188,7 +191,7 @@ public sealed class GeckoPasswordsIntegrationTests : IDisposable
         private const string Login = """
             <!doctype html><title>Login</title>
             <form id="f" method="post" action="/home">
-              <input type="email" id="u" name="email" autocomplete="username">
+              <input type="text" id="u" name="username" autocomplete="username">
               <input type="password" id="p" name="pw" autocomplete="current-password">
               <button>Sign in</button>
             </form>
@@ -206,17 +209,16 @@ public sealed class GeckoPasswordsIntegrationTests : IDisposable
               }
               if (q.get("auto")) {
                 const [user, pass] = q.get("auto").split(":");
-                setTimeout(() => { u.value = user; p.value = pass; f.requestSubmit(); }, 4000);
+                setTimeout(() => { u.value = user; p.value = pass; f.requestSubmit(); }, 8000);
               }
             </script>
             """;
 
-        /// <summary>A sign-in inside a frame, handled by script (the form disappears when it is done).</summary>
+        /// <summary>A sign-in inside a frame: a real form submission, which loads /frame-submitted in the frame.</summary>
         private static string Frame(string user) => $$"""
             <!doctype html><title>frame</title>
-            <form id="g"><input id="u" name="user" autocomplete="username"><input type="password" id="p"><button>Go</button></form>
+            <form id="g" action="/frame-submitted"><input id="u" name="user" autocomplete="username"><input type="password" id="p" name="pw"><button>Go</button></form>
             <script>
-              g.addEventListener("submit", e => { e.preventDefault(); fetch("/frame-submitted"); g.remove(); });
               setTimeout(() => { u.value = "{{user}}"; p.value = "framepw-1"; g.requestSubmit(); }, 1500);
             </script>
             """;
@@ -251,6 +253,7 @@ public sealed class GeckoPasswordsIntegrationTests : IDisposable
 
                 var path = requestLine.Split(' ') is [_, var target, ..] ? target.Split('?')[0] : "/";
                 if (path == "/frame-submitted") Interlocked.Increment(ref frameSubmits);
+                if (path is "/frame" or "/sameframe") Interlocked.Increment(ref framesServed);
                 var body = path switch
                 {
                     "/login" => Login,
