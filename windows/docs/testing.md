@@ -150,6 +150,196 @@ Updated after each run against `win-next`. "Pending" means the area's commands o
 are not in `win-next` yet.
 
 <!-- results:start -->
-*No run against the full app yet: `win-next` is the WinUI skeleton (no automation pipe) until the
-winui area's M1 lands.*
+### x64, merged win-next 950feee (composed shell still fell back to BasicShell), run 46153093228
+
+84 passed, 36 failed, 24 pending (of 144).
+
+| Area | Passed | Failed | Pending |
+| --- | ---: | ---: | ---: |
+| winui | 16 | 4 | 0 |
+| shell | 10 | 2 | 0 |
+| tabs | 10 | 3 | 2 |
+| library | 9 | 1 | 0 |
+| engine | 0 | 1 | 11 |
+| downloads | 6 | 3 | 0 |
+| privacy | 0 | 1 | 10 |
+| passwords | 5 | 4 | 1 |
+| productivity | 4 | 2 | 0 |
+| platform | 6 | 3 | 0 |
+| canvas | 5 | 3 | 0 |
+| system | 6 | 1 | 0 |
+| gallery | 5 | 3 | 0 |
+| accessibility | 2 | 2 | 0 |
+| area-suites | 0 | 3 | 0 |
+
+**winui**
+
+- content blocker blocks in both engines; site exemption (failure): chromium: Timed out after 90 s waiting for: the selected tab to load http://127.0.0.1:62145/blocker.html?token=e2eadece132d2 on chromium (title 'Mosaic Blocker Page'). Last state: engine=chromium, tabs=1, geckoStatus=running, geckoAttached=True, chromiumAvailable=True, notice='', tab: engine=chro...
+- Gecko is hidden while Mosaic draws over the page (failure): Check failed: no Gecko window is visible while Settings is shown (visible: 0x20192 parent 0x501DA pid 8812 visible 'MozillaWindowClass' 'Mosaic Cover Page — Mozilla Firefox' at 32,118 size 960x570)
+- navigating again to the page already shown keeps its title (failure): chromium: Timed out after 20 s waiting for: the title reported again after loading the same URL. Last state: engine=chromium, tabs=2, geckoStatus=running, geckoAttached=True, chromiumAvailable=True, notice='', tab: engine=chromium loading=False title='' url='http://127.0.0.1:62145/page?title=Same...
+- (teardown) quits cleanly, no processes left (crash): New crash dump(s) at quit: Mosaic.exe.3616.dmp
+
+**shell**
+
+- layout export and import round trip (same JSON as macOS) (failure): Timed out after 10 s waiting for: radius 21. Last state: engine=chromium, tabs=1, geckoStatus=running, geckoAttached=True, chromiumAvailable=True, notice='', tab: engine=chromium loading=False title='No Reload chromium' url='http://127.0.0.1:62145/page?title=No%20Reload%20chromium' failure=''
+- (teardown) quits cleanly, no processes left (crash): New crash dump(s) at quit: Mosaic.exe.9144.dmp
+
+**tabs**
+
+- session saved and restored after a restart (both engines) (crash): New crash dump(s): Mosaic.exe.6460.dmp
+- sleeping tabs: inactive tabs unload, pinned exception, memory pressure (failure): Timed out after 30 s waiting for: background tabs asleep under memory pressure. Last state: engine=gecko, tabs=3, geckoStatus=running, geckoAttached=True, chromiumAvailable=True, notice='', tab: engine=gecko loading=False title='Awake' url='http://127.0.0.1:62145/page?title=Awake' failure=''
+- (teardown) quits cleanly, no processes left (crash): New crash dump(s) at quit: Mosaic.exe.8020.dmp
+
+**library**
+
+- library pages and Search settings (failure): Timed out after 10 s waiting for: Settings > Search open. Last state: engine=gecko, tabs=4, geckoStatus=running, geckoAttached=True, chromiumAvailable=True, notice='', tab: engine=gecko loading=False title='Reading List' url='mosaic://reading-list' failure=''
+
+**engine**
+
+- (teardown) quits cleanly, no processes left (crash): New crash dump(s) at quit: Mosaic.exe.7804.dmp
+
+**downloads**
+
+- download in each engine: completes, file on disk, Mark of the Web (failure): Check failed: engine recorded for the download is 'gecko', expected 'chromium'.
+- pause, resume and cancel a throttled download (failure): Timed out after 20 s waiting for: resumed and receiving. Last state: engine=gecko, tabs=1, geckoStatus=running, geckoAttached=True, chromiumAvailable=True, notice='Downloaded “mosaic-slow-55066b49cf.bin”', tab: engine=gecko loading=False title='' url='' failure=''
+- notification and taskbar progress state (failure): Timed out after 30 s waiting for: completed and notified. Last state: engine=gecko, tabs=2, geckoStatus=running, geckoAttached=True, chromiumAvailable=True, notice='', tab: engine=gecko loading=False title='Downloads' url='mosaic://downloads' failure=''
+
+**privacy**
+
+- (teardown) quits cleanly, no processes left (crash): New crash dump(s) at quit: Mosaic.exe.9844.dmp
+
+**passwords**
+
+- autofill on the login page in both engines (failure): chromium: Timed out after 90 s waiting for: the selected tab to load http://127.0.0.1:62145/login.html?expect=E2e-Fill-Secret-3&token=e2e852b1d2d04 on chromium (title 'Mosaic Login Page'). Last state: engine=chromium, tabs=1, geckoStatus=running, geckoAttached=True, chromiumAvailable=True, notice...
+- cross-origin frames are not filled (failure): chromium: Timed out after 90 s waiting for: the selected tab to load http://127.0.0.1:62145/frame-login.html?token=e2e2c95284121 on chromium (title 'Mosaic Frame Login Page'). Last state: engine=chromium, tabs=1, geckoStatus=running, geckoAttached=True, chromiumAvailable=True, notice='', tab: eng...
+- strong password generator on a sign-up form (failure): chromium: Timed out after 90 s waiting for: the selected tab to load http://127.0.0.1:62145/signup.html?token=e2e48800322e9 on chromium (title 'Mosaic Signup Page'). Last state: engine=chromium, tabs=1, geckoStatus=running, geckoAttached=True, chromiumAvailable=True, notice='', tab: engine=chromi...
+- (teardown) quits cleanly, no processes left (crash): New crash dump(s) at quit: Mosaic.exe.6952.dmp
+
+**productivity**
+
+- reader view in both engines, with its controls (failure): chromium: Timed out after 90 s waiting for: the selected tab to be on chromium. Last state: engine=chromium, tabs=2, geckoStatus=running, geckoAttached=True, chromiumAvailable=True, notice='', tab: engine=gecko loading=False title='The Quiet Harbour' url='http://127.0.0.1:62145/article.html' fail...
+- Shortcuts & Gestures settings page (failure): Mosaic refused 'showShortcutsSettings ': Settings are not available yet
+
+**platform**
+
+- safe engine switching keeps the page until the other engine loads (failure): Timed out after 90 s waiting for: the slow page on Chromium. Last state: engine=chromium, tabs=1, geckoStatus=running, geckoAttached=True, chromiumAvailable=True, notice='', tab: engine=chromium loading=False title='Safe Switch' url='http://127.0.0.1:62145/page?title=Safe%20Switch' failure=''
+- languages for web content reach both engines (Accept-Language) (failure): chromium: Timed out after 90 s waiting for: the echo page. Last state: engine=chromium, tabs=1, geckoStatus=running, geckoAttached=True, chromiumAvailable=True, notice='', tab: engine=chromium loading=False title='' url='http://127.0.0.1:62145/echo?lang=chromium' failure=''
+- (teardown) quits cleanly, no processes left (crash): New crash dump(s) at quit: Mosaic.exe.5148.dmp
+
+**canvas**
+
+- layout canvas: add, move, remove, undo, redo (failure): Timed out after 10 s waiting for: home removed. Last state: engine=gecko, tabs=1, geckoStatus=stopped, geckoAttached=False, chromiumAvailable=True, notice='', tab: engine=gecko loading=False title='Customize' url='mosaic://customize' failure=''
+- layout canvas: keyboard editing (failure): Timed out after 10 s waiting for:  moved right. Last state: engine=gecko, tabs=1, geckoStatus=stopped, geckoAttached=False, chromiumAvailable=True, notice='', tab: engine=gecko loading=False title='Customize' url='mosaic://customize' failure=''
+- a configuration exported by macOS imports and applies on Windows (failure): Timed out after 10 s waiting for: the macOS layout applied (compact, dark, radius 10). Last state: engine=gecko, tabs=1, geckoStatus=stopped, geckoAttached=False, chromiumAvailable=True, notice='', tab: engine=gecko loading=False title='Customize' url='mosaic://customize' failure=''
+
+**system**
+
+- (teardown) quits cleanly, no processes left (crash): New crash dump(s) at quit: Mosaic.exe.5128.dmp
+
+**gallery**
+
+- every Mosaic preset, light and dark (failure): Timed out after 90 s waiting for: the selected tab to load http://127.0.0.1:62145/article.html on chromium (title 'The Quiet Harbour'). Last state: engine=chromium, tabs=1, geckoStatus=stopped, geckoAttached=False, chromiumAvailable=True, notice='', tab: engine=chromium loading=False title='' url...
+- key overlays and panels (failure): 4 of 16 overlay screenshots failed (see gallery\index.html)
+- shell area's own gallery (shellGallery: every preset and settings page) (failure): Mosaic refused 'shellGallery D:\a\Mosaic-browser\Mosaic-browser\windows\artifacts\e2e-x64\gallery\shellGallery': The shell is not showing.
+
+**accessibility**
+
+- main window: names and keyboard access (failure): main window: 0 control(s) without a UI Automation name, 0 not keyboard-focusable, 0 not reached by Tab, 3 unnamed Tab stop(s) (see accessibility\main-window.md)
+- (teardown) quits cleanly, no processes left (crash): New crash dump(s) at quit: Mosaic.exe.6088.dmp
+
+**area-suites**
+
+- passwords area: passwords.ps1 (both engines) (failure): passwords did not finish within 15 min (see areas\area-suites\passwords.log)
+- canvas area: canvas-scenario.ps1 (failure): canvas exited with code 1:   FAIL  canvasMove home>titleBar:0 failed: {"ok":false,"error":"Automation: can\u2019t read \u201Chome\u003EtitleBar:0\u201D."} / 1 canvas check(s) failed. (see areas\area-suites\canvas.log)
+- downloads and system areas: their app end-to-end tests (dotnet test) (failure): dotnet-test-e2e exited with code 1:    Assert.Equal() Failure: Strings differ / Failed!  - Failed:     2, Passed:     0, Skipped:     0, Total:     2, Duration: 12 s - Mosaic.Core.Tests.dll (net10.0) / [xUnit.net 00:00:03.32]     Mosaic.Core.Tests.WindowsIntegration.SystemEndToEndTests.SystemArea...
+
+
+### ARM64 smoke subset, merged win-next (commit 950feee), run 46153093228
+
+32 passed, 13 failed, 4 pending (of 49).
+
+| Area | Passed | Failed | Pending |
+| --- | ---: | ---: | ---: |
+| winui | 8 | 2 | 0 |
+| shell | 3 | 1 | 0 |
+| tabs | 3 | 2 | 0 |
+| library | 2 | 1 | 0 |
+| engine | 1 | 0 | 2 |
+| downloads | 1 | 1 | 0 |
+| privacy | 1 | 0 | 2 |
+| passwords | 2 | 1 | 0 |
+| productivity | 1 | 2 | 0 |
+| platform | 3 | 0 | 0 |
+| canvas | 2 | 1 | 0 |
+| system | 2 | 0 | 0 |
+| gallery | 2 | 1 | 0 |
+| accessibility | 1 | 1 | 0 |
+
+**winui**
+
+- content blocker blocks in both engines; site exemption (failure): chromium: Timed out after 90 s waiting for: the selected tab to load http://127.0.0.1:64146/blocker.html?token=e2e88fcad3a78 on chromium (title 'Mosaic Blocker Page'). Last state: engine=chromium, tabs=1, geckoStatus=running, geckoAttached=True, chromiumAvailable=True, notice='', tab: engine=chro...
+- (teardown) quits cleanly, no processes left (crash): New crash dump(s) at quit: Mosaic.exe.6604.dmp
+
+**shell**
+
+- (teardown) quits cleanly, no processes left (crash): New crash dump(s) at quit: Mosaic.exe.9676.dmp
+
+**tabs**
+
+- session saved and restored after a restart (both engines) (crash): New crash dump(s): Mosaic.exe.5452.dmp
+- (teardown) quits cleanly, no processes left (crash): New crash dump(s) at quit: Mosaic.exe.4028.dmp
+
+**library**
+
+- (teardown) quits cleanly, no processes left (crash): New crash dump(s) at quit: Mosaic.exe.11092.dmp
+
+**downloads**
+
+- download in each engine: completes, file on disk, Mark of the Web (failure): Check failed: engine recorded for the download is 'gecko', expected 'chromium'.
+
+**passwords**
+
+- (teardown) quits cleanly, no processes left (crash): New crash dump(s) at quit: Mosaic.exe.5300.dmp
+
+**productivity**
+
+- reader view in both engines, with its controls (failure): chromium: Timed out after 90 s waiting for: the selected tab to load http://127.0.0.1:64146/article.html on chromium (title 'The Quiet Harbour'). Last state: engine=chromium, tabs=2, geckoStatus=running, geckoAttached=True, chromiumAvailable=True, notice='', tab: engine=chromium loading=False tit...
+- (teardown) quits cleanly, no processes left (crash): New crash dump(s) at quit: Mosaic.exe.3692.dmp
+
+**canvas**
+
+- layout canvas: add, move, remove, undo, redo (failure): Timed out after 10 s waiting for: home removed. Last state: engine=gecko, tabs=1, geckoStatus=stopped, geckoAttached=False, chromiumAvailable=True, notice='', tab: engine=gecko loading=False title='Customize' url='mosaic://customize' failure=''
+
+**gallery**
+
+- (teardown) quits cleanly, no processes left (crash): New crash dump(s) at quit: Mosaic.exe.7668.dmp
+
+**accessibility**
+
+- (teardown) quits cleanly, no processes left (crash): New crash dump(s) at quit: Mosaic.exe.10520.dmp
+
+
+### engine area only, app from win2/engine 78f9753 (dispatched by the integrator), run 46152140700, x64
+
+1 passed, 11 failed, 0 pending (of 12).
+
+| Area | Passed | Failed | Pending |
+| --- | ---: | ---: | ---: |
+| engine | 1 | 11 | 0 |
+
+**engine**
+
+- find in page: matches, next, case, close (failure): chromium: Timed out after 90 s waiting for: the selected tab to load http://127.0.0.1:64204/find.html on chromium (title 'Mosaic Find Page'). Last state: engine=chromium, tabs=1, geckoStatus=running, geckoAttached=True, chromiumAvailable=True, notice='', tab: engine=chromium loading=False title='...
+- save as PDF (failure): chromium: Timed out after 90 s waiting for: the selected tab to load http://127.0.0.1:64204/article.html on chromium (title 'The Quiet Harbour'). Last state: engine=chromium, tabs=1, geckoStatus=running, geckoAttached=True, chromiumAvailable=True, notice='', tab: engine=chromium loading=False tit...
+- page screenshots: visible area and full page (failure): gecko: Check failed: the full-page screenshot is taller than the visible area / chromium: Timed out after 90 s waiting for: the selected tab to load http://127.0.0.1:64204/long.html on chromium (title 'Mosaic Long Page'). Last state: engine=chromium, tabs=1, geckoStatus=running, geckoAttached=Tru...
+- mute a page (failure): chromium: Timed out after 90 s waiting for: the selected tab to load http://127.0.0.1:64204/media.html?autoplay=1 on chromium (title 'Mosaic Audio Page'). Last state: engine=chromium, tabs=1, geckoStatus=running, geckoAttached=True, chromiumAvailable=True, notice='', tab: engine=chromium loading=...
+- Picture in Picture and page full screen (failure): gecko: Timed out after 30 s waiting for: the video to enter Picture in Picture. / chromium: Timed out after 90 s waiting for: the selected tab to load http://127.0.0.1:64204/video.html?token=e2e6d572dd2ff on chromium (title 'Mosaic Video Page'). Last state: engine=chromium, tabs=1, geckoStatus=ru...
+- Mosaic's own permission prompt: block, remembered per site (failure): chromium: Timed out after 90 s waiting for: the selected tab to load http://127.0.0.1:64204/permissions.html?ask=geolocation&token=e2e8b572f0653 on chromium (title 'Mosaic Permissions Page'). Last state: engine=chromium, tabs=1, geckoStatus=running, geckoAttached=True, chromiumAvailable=True, not...
+- permission prompts for notifications, camera, microphone, clipboard (failure): gecko: Timed out after 30 s waiting for: a prompt for camera. Last state: engine=gecko, tabs=1, geckoStatus=running, geckoAttached=True, chromiumAvailable=True, notice='', tab: engine=gecko loading=False title='Mosaic Permissions Page' url='http://127.0.0.1:64204/permissions.html?ask=camera&auto=...
+- pop-up blocking with a notice (failure): gecko: Timed out after 30 s waiting for: a pop-up opened from a click to be allowed. / chromium: Check failed: tabs (nothing opened without a gesture) is '3', expected '1'.
+- JavaScript dialogs: alert, confirm, prompt (failure): gecko: Timed out after 30 s waiting for: a alert dialog. Last state: engine=gecko, tabs=3, geckoStatus=running, geckoAttached=True, chromiumAvailable=True, notice='', tab: engine=gecko loading=False title='Mosaic Dialogs Page' url='http://127.0.0.1:64204/dialogs.html?kind=alert&token=e2e0b0bb57cc...
+- developer tools open (failure): Timed out after 90 s waiting for: the selected tab to load http://127.0.0.1:64204/page?title=DevTools%20Page on chromium (title 'DevTools Page'). Last state: engine=chromium, tabs=3, geckoStatus=running, geckoAttached=True, chromiumAvailable=True, notice='', tab: engine=chromium loading=True titl...
+- (teardown) quits cleanly, no processes left (crash): New crash dump(s) at quit: Mosaic.exe.7920.dmp
+
+
 <!-- results:end -->
