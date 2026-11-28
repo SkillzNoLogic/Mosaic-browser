@@ -162,10 +162,14 @@ internal sealed partial class SingleInstance : IDisposable
 
     public void Dispose()
     {
+        if (disposed) return;
+        disposed = true;
         stopping.Cancel();
         if (IsFirst) mutex.ReleaseMutex();
         mutex.Dispose();
     }
+
+    private bool disposed;
 
     private const uint ASFW_ANY = unchecked((uint)-1);
 
