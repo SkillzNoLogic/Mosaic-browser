@@ -138,7 +138,12 @@ internal sealed class AboutSettingsPage : PlatformPage
         Message($"Mosaic {version} is ready. It installs when you quit Mosaic.", Tone.Positive),
         Button("Restart to update", model.Platform.Updater.RestartToUpdate, accent: true));
 
-    private void Open(string url) => model.NewTab(url);
+    /// <summary>Opens a page in a tab, closing settings so it is in view.</summary>
+    private void Open(string url, EngineKind? engine = null)
+    {
+        model.DismissSettings();
+        model.NewTab(url, engine);
+    }
 
     // ---- Components ----
 
@@ -200,12 +205,12 @@ internal sealed class AboutSettingsPage : PlatformPage
         yield return Licence("Mosaic",
             "Mosaic is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License, version 3 or (at your option) any later version. It comes with no warranty. Source: github.com/SkillzNoLogic/Mosaic-browser",
             Path.Combine(AppContext.BaseDirectory, "LICENSE"), "https://www.gnu.org/licenses/gpl-3.0.txt");
-        var chromiumCredits = Button("Show Chromium’s credits", () => model.NewTab("edge://credits/", EngineKind.Chromium));
+        var chromiumCredits = Button("Show Chromium’s credits", () => Open("edge://credits/", EngineKind.Chromium));
         chromiumCredits.IsEnabled = model.ChromiumAvailable;
         yield return Licence("Microsoft Edge WebView2 (Chromium engine)",
             "The WebView2 Runtime is Microsoft software under its own licence terms, installed and updated by Windows; it is built on Chromium (BSD licence plus the licences of Chromium’s third-party components). The WebView2 SDK is © Microsoft Corporation under the BSD 3-Clause licence.",
             extra: chromiumCredits);
-        var firefoxLicences = Button("Show Firefox’s licences", () => model.NewTab("about:license", EngineKind.Gecko));
+        var firefoxLicences = Button("Show Firefox’s licences", () => Open("about:license", EngineKind.Gecko));
         firefoxLicences.IsEnabled = !model.GeckoRuntimeMissing;
         yield return Licence("Firefox ESR (Mozilla engine)",
             "Mozilla Public License 2.0; downloaded unmodified from Mozilla. Firefox is a trademark of the Mozilla Foundation; Mosaic is not affiliated with Mozilla.",

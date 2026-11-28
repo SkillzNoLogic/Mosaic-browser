@@ -231,6 +231,7 @@ public sealed partial class BrowserModel
     /// <summary>Performs a toolbar button: popup, options, or (returns false) nothing to open here.</summary>
     public bool PerformExtensionToolbarItem(ExtensionToolbarItem item)
     {
+        if (!item.OpensSettings) DismissSettings();  // the page opens as a Mozilla tab
         if (item.Extension.HasPopup) _ = OpenExtensionPageAsync(item.Extension, "popup");
         else if (item.Extension.HasOptions) _ = OpenExtensionPageAsync(item.Extension, "options");
         else return false;
