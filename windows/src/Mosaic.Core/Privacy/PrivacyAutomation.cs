@@ -165,7 +165,8 @@ public static class PrivacyAutomation
                 return Reply(new JsonObject { ["url"] = privacy.Rewrite(value) ?? value }, output);
 
             default:
-                return AutomationRegistry.Error($"Unknown privacy command \"{command}\".");
+                // Others (privacy.previewPane) belong to the app's privacy views.
+                return null;
         }
     }
 
