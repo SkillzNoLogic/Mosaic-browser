@@ -20,8 +20,7 @@ internal sealed class DownloadsPage : UserControl
     private const int PageSize = 200;
 
     private readonly DownloadManager downloads;
-    // Bounded, so a long folder path never pushes "Change…" out of sight.
-    private readonly TextBlock savingTo = new() { Opacity = 0.7, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 420 };
+    private readonly TextBlock savingTo = new() { Opacity = 0.7, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBox search = new() { PlaceholderText = "Search downloads", Width = 260 };
     private readonly Button clear = new() { Content = "Clear list" };
     private readonly StackPanel list = new() { Spacing = 0 };
@@ -49,11 +48,15 @@ internal sealed class DownloadsPage : UserControl
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var titles = new StackPanel { Spacing = 2 };
         titles.Children.Add(new TextBlock { Text = "Downloads", Style = (Style)Application.Current.Resources["TitleTextBlockStyle"] });
-        var where = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
+        // The path takes what room is left; "Change…" always stays visible after it.
+        var where = new Grid { ColumnSpacing = 4 };
+        where.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        where.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         where.Children.Add(savingTo);
         var change = new HyperlinkButton { Content = "Change…", Padding = new Thickness(4, 0, 4, 0) };
         ToolTipService.SetToolTip(change, "Settings › Downloads");
         change.Click += (_, _) => OpenSettings(model);
+        Grid.SetColumn(change, 1);
         where.Children.Add(change);
         titles.Children.Add(where);
         header.Children.Add(titles);
