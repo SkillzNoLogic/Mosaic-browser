@@ -1,0 +1,131 @@
+# The canvas area's end-to-end check on real Windows runners: publishes Mosaic, then drives the
+# layout editor, the Gradient Studio and configurations through the automation pipe on x64 and
+# ARM64 (windows/tests/Mosaic.Core.Tests/Canvas/Scenario/canvas-scenario.ps1), uploading the
+# editor and studio screenshots. Real mouse drags can't run on a runner; the scenario drives
+# the same controller operations a drag, key or click performs.
+#
+# Runs only for the canvas branch (and on demand), so it costs nothing elsewhere. The qa area may
+# fold the scenario into its e2e workflow. Owner: canvas.
+name: Windows canvas
+
+on:
+  push:
+    branches: ['win2/canvas']
+    paths:
+      - 'windows/**'
+      - '.github/workflows/windows-canvas.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: powershell
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+  DOTNET_NOLOGO: '1'
+
+jobs:
+  package:
+    name: Publish
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.x'
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+
+      - name: Cache NuGet packages
+        uses: actions/cache@v6
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('windows/**/*.csproj', 'windows/Directory.Build.props') }}
+          restore-keys: |
+            nuget-${{ runner.os }}-
+
+      - name: Build the content blocker
+        run: .\windows\scripts\bootstrap.ps1 -BlockerOnly
+
+      - name: Publish win-x64 and win-arm64
+        run: .\windows\scripts\build.ps1 -Runtime win-x64, win-arm64 -Zip -SkipTests
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Canvas-Mosaic-win-x64
+          path: windows/publish/Mosaic-*-win-x64.zip
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Canvas-Mosaic-win-arm64
+          path: windows/publish/Mosaic-*-win-arm64.zip
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+
+  scenario:
+    name: Canvas scenario (${{ matrix.arch }})
+    needs: package
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            rid: win-x64
+            runner: windows-latest
+          - arch: arm64
+            rid: win-arm64
+            runner: windows-11-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    steps:
+      - name: Check out the scripts and the scenario
+        uses: actions/checkout@v7
+        with:
+          sparse-checkout: |
+            windows/scripts
+            windows/tests/Mosaic.Core.Tests/Canvas
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: Canvas-Mosaic-${{ matrix.rid }}
+          path: windows/publish
+
+      - name: Unpack
+        run: |
+          $package = Get-ChildItem -Path windows\publish -Filter 'Mosaic-*-${{ matrix.rid }}.zip' | Select-Object -First 1
+          if (-not $package) { throw 'The package was not downloaded.' }
+          Expand-Archive -LiteralPath $package.FullName -DestinationPath windows\publish\${{ matrix.rid }} -Force
+          Write-Host "Runner: $env:PROCESSOR_ARCHITECTURE, $((Get-CimInstance Win32_OperatingSystem).Caption)"
+
+      - name: Install the Gecko engine (Firefox ESR)
+        continue-on-error: true
+        run: .\windows\scripts\bootstrap.ps1 -SkipBlocker
+
+      - name: Canvas scenario
+        run: .\windows\tests\Mosaic.Core.Tests\Canvas\Scenario\canvas-scenario.ps1 -AppPath windows\publish\${{ matrix.rid }}\Mosaic.exe -OutputDirectory windows\artifacts\canvas
+
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: canvas-scenario-${{ matrix.arch }}
+          path: |
+            windows/artifacts/canvas
+            !windows/artifacts/canvas/data/**
+          if-no-files-found: warn
+          retention-days: 7
