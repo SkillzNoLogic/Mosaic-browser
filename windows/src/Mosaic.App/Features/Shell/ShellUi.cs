@@ -42,15 +42,20 @@ internal static class ShellUi
         return icon;
     }
 
-    public static TextBlock Text(string text, double size = 13, Brush? foreground = null, bool semibold = false) => new()
+    public static TextBlock Text(string text, double size = 13, Brush? foreground = null, bool semibold = false)
     {
-        Text = text,
-        FontSize = size,
-        Foreground = foreground,
-        FontWeight = semibold ? FontWeights.SemiBold : FontWeights.Normal,
-        TextTrimming = TextTrimming.CharacterEllipsis,
-        VerticalAlignment = VerticalAlignment.Center,
-    };
+        var block = new TextBlock
+        {
+            Text = text,
+            FontSize = size,
+            FontWeight = semibold ? FontWeights.SemiBold : FontWeights.Normal,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        // A null Foreground would make the text invisible; leave it to the theme instead.
+        if (foreground is not null) block.Foreground = foreground;
+        return block;
+    }
 
     /// <summary>A borderless button whose hover and pressed fills come from the theme (toolbar style).</summary>
     public static T Subtle<T>(this T button, ShellTheme theme, double radius) where T : ButtonBase
@@ -59,7 +64,6 @@ internal static class ShellUi
         button.BorderThickness = new Thickness(0);
         button.CornerRadius = new CornerRadius(radius);
         button.Padding = new Thickness(0);
-        button.HorizontalContentAlignment = HorizontalAlignment.Center;
         button.VerticalContentAlignment = VerticalAlignment.Center;
         var r = button.Resources;
         r["ButtonBackground"] = theme.Transparent;

@@ -1,7 +1,7 @@
 using System.Globalization;
 using System.Text.Json.Nodes;
 using Mosaic.Core.Browser;
-using Mosaic.Core.Canvas.Interim;
+using Mosaic.Core.Shell;
 
 // Automation commands and `dump` fields for the canvas, with the macOS names and syntax
 // (Sources/Mosaic/Features/Canvas/CanvasAutomation.swift). Every command goes through the same

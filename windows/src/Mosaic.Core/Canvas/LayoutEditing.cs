@@ -1,4 +1,4 @@
-using Mosaic.Core.Canvas.Interim;
+using Mosaic.Core.Shell;
 
 // The layout canvas's rules, ported from macOS (Sources/MosaicCore/Canvas/LayoutEditing.swift):
 // which drops are allowed (and why not), the palette of components not placed, the edits the

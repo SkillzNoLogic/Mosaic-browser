@@ -1,5 +1,5 @@
 using Mosaic.Core.Browser;
-using Mosaic.Core.Canvas.Interim;
+using Mosaic.Core.Shell;
 
 namespace Mosaic.Core.Canvas;
 
@@ -52,13 +52,13 @@ public sealed class MosaicStoreHost(MosaicStore store) : ICanvasLayoutHost
 /// <summary>How the canvas is wired into the app (set by the shell/tabs areas; read once, lazily).</summary>
 public static class CanvasServices
 {
-    /// <summary>
-    /// The shell's layout store. Until set, an in-memory <see cref="MosaicStore"/> is used
-    /// (once the shell's model is in win-next the default becomes <c>model.Mosaics</c>).
-    /// </summary>
+    /// <summary>The layout store the canvas edits; by default the shell's <c>model.Mosaics</c>.</summary>
     public static Func<BrowserModel, ICanvasLayoutHost>? HostFactory { get; set; }
 
-    /// <summary>The selected workspace (ID as stored in <c>workspaceBackgrounds</c>, and its name).</summary>
+    /// <summary>
+    /// The selected workspace (ID as stored in <c>workspaceBackgrounds</c>, and its name); by
+    /// default the tabs area's selected workspace, its ID written as macOS writes UUIDs (upper case).
+    /// </summary>
     public static Func<BrowserModel, (string Id, string Name)>? Workspace { get; set; }
 
     /// <summary>Shows the editor in a mode (the app opens <c>mosaic://customize</c>).</summary>
@@ -70,10 +70,16 @@ public static class CanvasServices
     /// <summary>Saved configurations: <c>%LOCALAPPDATA%\Mosaic\Canvas\configurations.json</c> (macOS: Application Support/Mosaic/Canvas).</summary>
     public static string LibraryPath => Path.Combine(AppPaths.DataRoot, "Canvas", "configurations.json");
 
+    public static (string Id, string Name) SelectedWorkspace(BrowserModel model)
+    {
+        var workspace = model.SelectedWorkspace;
+        return (workspace.Id.ToString().ToUpperInvariant(), workspace.Name);
+    }
+
     internal static CanvasController Create(BrowserModel model)
     {
-        var controller = new CanvasController(HostFactory?.Invoke(model) ?? new MosaicStoreHost(new MosaicStore(null)), LibraryPath,
-            () => Workspace?.Invoke(model) ?? ("default", "Workspace"));
+        var controller = new CanvasController(HostFactory?.Invoke(model) ?? new MosaicStoreHost(model.Mosaics), LibraryPath,
+            () => Workspace?.Invoke(model) ?? SelectedWorkspace(model));
         controller.Notice += text => model.Notice = text;
         controller.ShowRequested += mode => ShowEditor?.Invoke(model, mode);
         return controller;
