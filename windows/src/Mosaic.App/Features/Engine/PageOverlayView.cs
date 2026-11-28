@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Text.Json.Nodes;
 using System.Numerics;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -21,7 +22,7 @@ namespace Mosaic.App.Features.Engine;
 /// Chromium page's JavaScript dialog (top centre). Gecko draws its own dialogs in the page.
 /// </summary>
 /// <remarks>
-/// Each card lives in a windowed popup (<see cref="Popup.ShouldConstrainToRootBounds"/> false):
+/// Over a Gecko page each card lives in a windowed popup (<see cref="Popup.ShouldConstrainToRootBounds"/> false):
 /// its own small window above Mosaic's, so it shows over Gecko's page (a Win32 child window
 /// that covers WinUI content) without hiding it, which matters for the find bar. The popups are
 /// only as big as their cards, so the rest of the page stays clickable. The page is covered
@@ -63,21 +64,59 @@ internal sealed class PageOverlayView : Grid
         pages.PropertyChanged += PagesChanged;
         pages.FindFocusRequested += FocusFindField;
         model.PropertyChanged += ModelChanged;
+        FeatureMounts.PageCoversChanged += CoversChanged;
         SizeChanged += (_, _) => Place();
         LayoutUpdated += (_, _) => { if (leading.IsOpen || trailing.IsOpen || centre.IsOpen) Place(); };
         Loaded += (_, _) =>
         {
             loaded = true;
+            Current = this;
+            FeatureMounts.PageCoversChanged -= CoversChanged;
+            FeatureMounts.PageCoversChanged += CoversChanged;
             Rebuild();
         };
         Unloaded += (_, _) =>
         {
             loaded = false;
+            if (ReferenceEquals(Current, this)) Current = null;
+            FeatureMounts.PageCoversChanged -= CoversChanged;
             shownPrompt = null;
             shownDialog = null;
             rebuildPrompt = true;
             leading.IsOpen = trailing.IsOpen = centre.IsOpen = false;
             FeatureMounts.CoverPage(CoverId, false);
+        };
+    }
+
+    /// <summary>The view in the window (the shell creates one), for <c>dump</c>.</summary>
+    public static PageOverlayView? Current { get; private set; }
+
+    /// <summary>What the cards look like right now, for <c>dump</c> ("pageOverlay").</summary>
+    public JsonObject AutomationState()
+    {
+        JsonObject Describe(Popup popup, string card)
+        {
+            var size = popup.Child is FrameworkElement child ? child.DesiredSize : default;
+            return new()
+            {
+                ["card"] = popup.IsOpen ? card : "",
+                ["open"] = popup.IsOpen,
+                ["windowed"] = !popup.ShouldConstrainToRootBounds,
+                ["x"] = Math.Round(popup.HorizontalOffset),
+                ["y"] = Math.Round(popup.VerticalOffset),
+                ["width"] = Math.Round(size.Width),
+                ["height"] = Math.Round(size.Height),
+            };
+        }
+        var trailingCards = string.Join(",", trailingStack.Children.Select(child => AutomationProperties.GetName(child)));
+        return new()
+        {
+            ["mounted"] = loaded,
+            ["prompt"] = Describe(leading, shownPrompt?.Sentence ?? ""),
+            ["dialog"] = Describe(centre, shownDialog?.Heading ?? ""),
+            ["trailing"] = Describe(trailing, trailingCards),
+            ["findField"] = findBox?.Text ?? "",
+            ["findStatus"] = findStatus?.Text ?? "",
         };
     }
 
@@ -113,8 +152,40 @@ internal sealed class PageOverlayView : Grid
 
     private void ModelChanged(object? sender, PropertyChangedEventArgs change)
     {
-        if (change.PropertyName == nameof(BrowserModel.ShowsGeckoPage)) UpdateCover();
+        if (change.PropertyName != nameof(BrowserModel.ShowsGeckoPage)) return;
+        UpdateCover();
+        Reopen();
     }
+
+    /// <summary>
+    /// Opens or closes a card's popup, windowed only while Gecko's page shows (a Win32 child
+    /// window that WinUI content cannot draw over). Otherwise the popup stays inside Mosaic's
+    /// window, over Chromium pages and Mosaic's own views, where window captures include it.
+    /// </summary>
+    private void Show(Popup popup, bool open)
+    {
+        var windowed = model.ShowsGeckoPage && !FeatureMounts.IsPageCovered;
+        if (!open)
+        {
+            popup.IsOpen = false;
+            return;
+        }
+        if (popup.IsOpen && popup.ShouldConstrainToRootBounds == !windowed) return;
+        popup.IsOpen = false;
+        popup.ShouldConstrainToRootBounds = !windowed;
+        popup.IsOpen = true;
+    }
+
+    private void Reopen()
+    {
+        if (!loaded) return;
+        Show(leading, leading.Child is not null);
+        Show(centre, centre.Child is not null);
+        Show(trailing, trailingStack.Children.Count > 0);
+        Place();
+    }
+
+    private void CoversChanged() => DispatcherQueue?.TryEnqueue(Reopen);
 
     private void UpdateCover() =>
         FeatureMounts.CoverPage(CoverId, loaded && pages.CurrentPrompt is not null && model.ShowsGeckoPage);
@@ -161,10 +232,10 @@ internal sealed class PageOverlayView : Grid
             children.Insert(index, wanted[index]);
         }
 
-        leading.IsOpen = leading.Child is not null;
-        centre.IsOpen = centre.Child is not null;
-        trailing.IsOpen = trailingStack.Children.Count > 0;
         UpdateCover();
+        Show(leading, leading.Child is not null);
+        Show(centre, centre.Child is not null);
+        Show(trailing, trailingStack.Children.Count > 0);
         Place();
     }
 

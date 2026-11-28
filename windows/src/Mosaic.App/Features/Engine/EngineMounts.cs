@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using Mosaic.Core.Browser;
 using Mosaic.Core.Engine;
 
 namespace Mosaic.App.Features.Engine;
@@ -15,6 +16,7 @@ internal static class EngineMounts
     {
         // Only delegates are stored here; nothing runs before the first window.
         EngineAutomation.Register();
+        AutomationRegistry.RegisterState("pageOverlay", _ => PageOverlayView.Current?.AutomationState());
         AddIcons();
         EngineMenus.RegisterShortcuts();
         FeatureMounts.Overlays.Add(("engine.page", model => new PageOverlayView(model)));
