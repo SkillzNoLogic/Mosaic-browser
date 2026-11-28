@@ -911,6 +911,9 @@ try {
     if (-not $script:App.WaitForExit(30000)) {
         throw 'Mosaic was still running 30 s after "quit".'
     }
+    if ($script:App.ExitCode -ne 0) {
+        $script:SoftFailures += "Mosaic exited with code $($script:App.ExitCode) (0x$('{0:X8}' -f $script:App.ExitCode)) after quit"
+    }
     $deadline = (Get-Date).AddSeconds(20)
     $survivors = @(Get-Survivors $snapshot)
     while ($survivors.Count -gt 0 -and (Get-Date) -lt $deadline) {

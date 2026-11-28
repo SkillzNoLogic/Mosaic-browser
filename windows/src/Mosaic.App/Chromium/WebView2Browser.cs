@@ -47,6 +47,9 @@ public sealed class WebView2Browser : IChromiumBrowser, IPageScriptHost
     {
         this.engine = engine;
         pendingUrl = url;
+        // A Tab stop in the window: screen readers announce it by this name (page title added).
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(View, "Web page");
+        TitleChanged += title => Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(View, title.Length > 0 ? $"Web page: {title}" : "Web page");
     }
 
     /// <summary>The control to place in the window. Hidden until <see cref="IsShown"/> is set.</summary>

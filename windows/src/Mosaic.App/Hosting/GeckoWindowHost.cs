@@ -1343,7 +1343,8 @@ public sealed class GeckoWindowHost : IDisposable
         // established. MOSAIC_GECKO_CONTAINER=plain switches it off (to diagnose GPU-rendered
         // Gecko on a real PC).
         bool layered = !string.Equals(Environment.GetEnvironmentVariable("MOSAIC_GECKO_CONTAINER"), "plain", StringComparison.OrdinalIgnoreCase);
-        nint container = CreateWindowExW(layered ? (uint)WS_EX_LAYERED : 0, ContainerClassName, null,
+        // The window text is the pane's UI Automation name (it is a Tab stop in the window).
+        nint container = CreateWindowExW(layered ? (uint)WS_EX_LAYERED : 0, ContainerClassName, "Web page (Mozilla)",
             (uint)(WS_CHILD | WS_CLIPCHILDREN | WS_CLIPSIBLINGS), 0, 0, 0, 0, parent, 0, instance, 0);
         if (container == 0)
         {
