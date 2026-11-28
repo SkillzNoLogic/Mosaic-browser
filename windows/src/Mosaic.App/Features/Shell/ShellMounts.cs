@@ -16,10 +16,25 @@ internal static class ShellMounts
     /// <summary>The window's shell (one window).</summary>
     internal static ShellRoot? Current { get; private set; }
 
+    /// <summary>Why the shell could not be built (the window then shows its basic UI).</summary>
+    internal static string? StartError { get; private set; }
+
     [ModuleInitializer]
     internal static void Register()
     {
-        FeatureMounts.Shell = (model, window) => Current = new ShellRoot(model, window);
+        FeatureMounts.Shell = (model, window) =>
+        {
+            try
+            {
+                return Current = new ShellRoot(model, window);
+            }
+            catch (Exception error)
+            {
+                // The window falls back to its basic UI; dump says why.
+                StartError = error.ToString();
+                throw;
+            }
+        };
         FeatureMounts.SettingsPages[SettingsCategory.Mosaics] = _ => new MosaicsSettingsPage(Require());
         FeatureMounts.SettingsPages[SettingsCategory.General] = _ => new GeneralSettingsPage(Require());
         FeatureMounts.SettingsPages[SettingsCategory.Accessibility] = _ => new AccessibilitySettingsPage(Require());
@@ -55,7 +70,7 @@ internal static class ShellMounts
     /// <summary>What only the WinUI shell knows, added to <c>dump</c>'s <c>shell</c> object.</summary>
     private static JsonObject? UiState(BrowserModel model)
     {
-        if (Current is not { } root) return new JsonObject { ["rendered"] = false };
+        if (Current is not { } root) return new JsonObject { ["rendered"] = false, ["error"] = StartError ?? "" };
         return OnUiThread(root, () => new JsonObject
         {
             ["rendered"] = root.IsLoaded,
