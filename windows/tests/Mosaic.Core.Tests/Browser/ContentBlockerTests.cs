@@ -241,7 +241,7 @@ public class ContentBlockerTests
 
         Assert.False(model.Blocker.IsEnabled);
         Assert.Equal("Content blocker off", model.Notice);
-        Assert.Equal(["reload"], browser.Actions);
+        Assert.Equal(["reloadBypassingCache"], browser.Actions);
         var options = Assert.Single(fixture.Gecko.CallsTo("setBlockerOptions"));
         Assert.Equal(false, options[0]);
         Assert.Empty(Assert.IsType<JsonArray>(options[1]));
@@ -287,7 +287,8 @@ public class ContentBlockerTests
 
         Assert.Equal(["news.site.example"], model.Blocker.Settings.Allowlist);
         Assert.Equal(["news.site.example"], fixture.ReloadSettings().BlockerAllowlist);
-        Assert.Equal(["reload"], browser.Actions);
+        // Without the cache: a script let through just now must be filtered again next time.
+        Assert.Equal(["reloadBypassingCache"], browser.Actions);
         Assert.False(model.IsBlockingSite);
         Assert.False(model.IsFilteringPage);
         Assert.Equal(BlockerShield.Idle, model.BlockerShield);

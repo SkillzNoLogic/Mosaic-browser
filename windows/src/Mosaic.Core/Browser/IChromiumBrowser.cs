@@ -25,6 +25,13 @@ public interface IChromiumBrowser
     void GoBack();
     void GoForward();
     void Reload();
+
+    /// <summary>
+    /// Reloads without any cache (a hard reload): every resource is requested again. Used when
+    /// the content blocker's settings change, since a resource served from the browser's memory
+    /// cache never reaches the request filter.
+    /// </summary>
+    void ReloadBypassingCache() => Reload();
     void Stop();
 
     /// <summary>Gives keyboard focus to the page.</summary>

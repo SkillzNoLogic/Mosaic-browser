@@ -199,6 +199,11 @@ public sealed class WebView2Browser : IChromiumBrowser, IPageScriptHost
 
     public void Reload() => WithCore(core => core.Reload());
 
+    public void ReloadBypassingCache() => WithCore(core =>
+        // Page.reload with ignoreCache is Ctrl+F5: no cache for the page or anything it loads.
+        _ = core.CallDevToolsProtocolMethodAsync("Page.reload", "{\"ignoreCache\":true}").AsTask()
+            .ContinueWith(call => _ = call.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default));
+
     public void Stop() => WithCore(core => core.Stop());
 
     public void Focus()
