@@ -191,6 +191,7 @@ internal sealed class FakeChromiumBrowser(string initialUrl) : IChromiumBrowser
     public void GoBack() => Actions.Add("back");
     public void GoForward() => Actions.Add("forward");
     public void Reload() => Actions.Add("reload");
+    public void ReloadBypassingCache() => Actions.Add("reloadBypassingCache");
     public void Stop() => Actions.Add("stop");
     public void Focus() => Actions.Add("focus");
     public void Close() => IsClosed = true;

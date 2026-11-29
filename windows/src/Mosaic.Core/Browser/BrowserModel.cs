@@ -1114,7 +1114,7 @@ public sealed partial class BrowserModel : ObservableObject
         if (Blocker.IsEnabled == enabled) return;
         Blocker.SetEnabled(enabled);
         Notice = enabled ? "Content blocker on" : "Content blocker off";
-        Reload();
+        ReloadForBlocker();
     }
 
     public void ToggleBlocker() => SetBlockerEnabled(!Blocker.IsEnabled);
@@ -1123,7 +1123,18 @@ public sealed partial class BrowserModel : ObservableObject
     public void SetBlocking(bool blocking, BrowserTab tab)
     {
         Blocker.SetBlocking(blocking, tab.Url);
-        if (ReferenceEquals(tab, selectedTab)) Reload();
+        if (ReferenceEquals(tab, selectedTab)) ReloadForBlocker();
+    }
+
+    /// <summary>
+    /// Reloads the page in front after a blocker change. A Chromium page is reloaded without its
+    /// cache: a script fetched while blocking was off would otherwise come from memory and never
+    /// be put to the filter again (seen on CI: blocking back on, reload, nothing blocked).
+    /// </summary>
+    private void ReloadForBlocker()
+    {
+        if (selectedTab is { IsStartPage: false, Engine: EngineKind.Chromium, Chromium: { } browser }) browser.ReloadBypassingCache();
+        else Reload();
     }
 
     // ---- Extensions ----

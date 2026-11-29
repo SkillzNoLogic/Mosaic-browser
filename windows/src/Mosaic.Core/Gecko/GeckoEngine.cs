@@ -849,7 +849,6 @@ public sealed class GeckoEngine : IGeckoEngine
 
     public async Task<JsonNode?> CallAsync(string method, params object?[] arguments)
     {
-        NoteActivity();
         var script = AgentScript(method, arguments);
         RdpClient client;
         lock (_gate)
@@ -858,7 +857,17 @@ public sealed class GeckoEngine : IGeckoEngine
                 throw new InvalidOperationException("Gecko is not running.");
             client = current;
         }
-        return UnwrapAgentResult(await client.EvaluateAsync(script).ConfigureAwait(false));
+        try
+        {
+            return UnwrapAgentResult(await client.EvaluateAsync(script).ConfigureAwait(false));
+        }
+        finally
+        {
+            // After the call, not before: waking the poll first would queue a snapshot of the
+            // state before the command (a reload, a navigation) right ahead of it, and that
+            // stale snapshot could be taken for the command's outcome.
+            NoteActivity();
+        }
     }
 
     public void Send(string method, params object?[] arguments) =>
