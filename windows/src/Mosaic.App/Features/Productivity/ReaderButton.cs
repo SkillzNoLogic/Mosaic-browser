@@ -20,6 +20,13 @@ internal sealed class ReaderButton : StackPanel
 {
     public const string CoverId = "productivity.readerSettings";
 
+    /// <summary>Reader buttons currently in the window (the shell places one in the address field), for automation.</summary>
+    public static readonly List<ReaderButton> Live = [];
+
+    public bool IsReaderOn => toggle.IsChecked == true;
+
+    public bool IsReaderEnabled => toggle.IsEnabled;
+
     private readonly BrowserModel model;
     private readonly ReaderMode reader;
     private readonly ToggleButton toggle;
@@ -34,6 +41,8 @@ internal sealed class ReaderButton : StackPanel
         Spacing = 2;
 
         toggle = new ToggleButton { Content = Icons.Make("doc.plaintext"), Padding = new Thickness(8, 6, 8, 6) };
+        AutomationProperties.SetName(toggle, "Reader view");
+        AutomationProperties.SetAutomationId(toggle, "ReaderViewButton");
         toggle.Click += (_, _) =>
         {
             model.ToggleReaderMode();
@@ -49,16 +58,19 @@ internal sealed class ReaderButton : StackPanel
         options = new Button { Content = new TextBlock { Text = "Aa", FontSize = 13 }, Padding = new Thickness(8, 5, 8, 5), Flyout = flyout };
         ToolTipService.SetToolTip(options, "Reader view settings");
         AutomationProperties.SetName(options, "Reader view settings");
+        AutomationProperties.SetAutomationId(options, "ReaderViewSettingsButton");
         Children.Add(options);
 
         Loaded += (_, _) =>
         {
+            Live.Add(this);
             model.PropertyChanged += ModelChanged;
             reader.Changed += ReaderChanged;
             Update();
         };
         Unloaded += (_, _) =>
         {
+            Live.Remove(this);
             model.PropertyChanged -= ModelChanged;
             reader.Changed -= ReaderChanged;
         };
@@ -71,11 +83,34 @@ internal sealed class ReaderButton : StackPanel
 
     private void ReaderChanged(BrowserTab? tab)
     {
-        if (tab is null) panel.Update();
+        try
+        {
+            if (tab is null) panel.Update();
+        }
+        catch (Exception)
+        {
+            // The window is closing.
+        }
         if (tab is null || ReferenceEquals(tab, model.SelectedTab)) Update();
     }
 
+    /// <summary>
+    /// Runs on model changes, also while the window closes (the engines shut down first and the
+    /// model announces it): a failure there must not escape into WinUI.
+    /// </summary>
     private void Update()
+    {
+        try
+        {
+            UpdateCore();
+        }
+        catch (Exception)
+        {
+            // The window, or a browser the check asks, is going away.
+        }
+    }
+
+    private void UpdateCore()
     {
         var tab = model.SelectedTab;
         var active = tab is not null && reader.IsActive(tab);

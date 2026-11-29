@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Input;
 using Mosaic.Core.Browser;
@@ -19,18 +20,55 @@ internal sealed class ShortcutAccelerators(BrowserModel model, Window window)
     private readonly List<KeyboardAccelerator> installed = [];
     private UIElement? root;
 
+    private bool closed;
+
     public void Attach()
     {
         shortcuts.Changed += Rebuild;
         // The shell may replace the window's content after start-up: follow it.
-        window.Activated += (_, _) =>
+        window.Activated += Activated;
+        // At quit the window goes first; nothing may touch it afterwards.
+        window.Closed += (_, _) =>
         {
-            if (!ReferenceEquals(window.Content, root)) Rebuild();
+            closed = true;
+            shortcuts.Changed -= Rebuild;
+            window.Activated -= Activated;
+            installed.Clear();
+            root = null;
         };
         Rebuild();
     }
 
+    private void Activated(object sender, WindowActivatedEventArgs args)
+    {
+        if (closed) return;
+        UIElement? content;
+        try
+        {
+            content = window.Content;
+        }
+        catch (Exception error) when (error is COMException or ObjectDisposedException or InvalidOperationException)
+        {
+            closed = true;  // the window is going away
+            return;
+        }
+        if (!ReferenceEquals(content, root)) Rebuild();
+    }
+
     private void Rebuild()
+    {
+        if (closed) return;
+        try
+        {
+            RebuildCore();
+        }
+        catch (Exception error) when (error is COMException or ObjectDisposedException or InvalidOperationException)
+        {
+            // The window or its content is going away (quit): nothing to install on.
+        }
+    }
+
+    private void RebuildCore()
     {
         if (root is not null)
         {
@@ -54,7 +92,10 @@ internal sealed class ShortcutAccelerators(BrowserModel model, Window window)
                 args.Handled = true;
                 // Not from inside the key event: a forwarded WebView2 key blocks its browser
                 // process until handled, and the command may call back into WebView2.
-                window.DispatcherQueue.TryEnqueue(() => shortcuts.Perform(id));
+                window.DispatcherQueue.TryEnqueue(() =>
+                {
+                    if (!closed) shortcuts.Perform(id);
+                });
             };
             root.KeyboardAccelerators.Add(accelerator);
             installed.Add(accelerator);

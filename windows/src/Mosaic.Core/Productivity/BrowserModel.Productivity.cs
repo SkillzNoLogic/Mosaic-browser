@@ -29,6 +29,29 @@ public sealed partial class BrowserModel
 
     internal TimeProvider ProductivityTime => time;
 
+    /// <summary>
+    /// Called by <see cref="SetEngine"/> before a tab moves. Gecko's reader view
+    /// (<c>about:reader?url=…</c>) is not a page Chromium can load, and while the tab shows it Gecko
+    /// keeps reporting that address (so a switch that waits for the page in Chromium would be
+    /// abandoned): the tab moves at once, as its article. True when it moved the tab.
+    /// </summary>
+    private bool ProductivityMovesReaderPage(EngineKind kind)
+    {
+        if (kind != EngineKind.Chromium || selectedTab is not { Engine: EngineKind.Gecko } tab) return false;
+        if (ReaderMode.OriginalUrl(tab.Url) is not { } original) return false;
+        SetEnginePreference(kind, remember: true);
+        DetachFromEngine(tab);
+        tab.Engine = kind;
+        tab.CanGoBack = false;
+        tab.CanGoForward = false;
+        tab.IsLoading = false;
+        tab.Failure = null;
+        tab.BlockedCount = 0;
+        Load(original, tab);
+        TabChanged(tab);
+        return true;
+    }
+
     internal void RequestWindowActivationForProductivity() => RequestWindowActivation();
 
     /// <summary>

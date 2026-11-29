@@ -53,7 +53,7 @@ public static class ShortcutCommands
 
     static ShortcutCommands()
     {
-        foreach (var (command, perform, canPerform) in BuiltIn())
+        foreach (var (command, perform, canPerform) in BuiltIn().Concat(IntegrationShortcuts.Commands()))
         {
             entries.Add(new Entry(command, perform, canPerform));
         }
@@ -136,7 +136,8 @@ public static class ShortcutCommands
     {
         static bool HasPage(BrowserModel model) => model.SelectedTab is { IsStartPage: false };
 
-        yield return (new(NewTab, "New Tab", "File", KeyCombo.Ctrl('T')), model => model.NewTab(), null);
+        // The shell's New Tab: the New Tab page or the homepage, as the user chose.
+        yield return (new(NewTab, "New Tab", "File", KeyCombo.Ctrl('T')), model => model.OpenNewTabFromShell(), null);
         yield return (new(OpenLocation, "Open Location…", "File", KeyCombo.Ctrl('L'), KeyCombo.Alt('D'), KeyCombo.Plain(KeyCombo.FunctionKey(6))),
             model => model.FocusAddressBar(activating: true), null);
         yield return (new(CloseTab, "Close Tab", "File", KeyCombo.Ctrl('W'), KeyCombo.Ctrl(KeyCombo.FunctionKey(4))),
@@ -164,14 +165,15 @@ public static class ShortcutCommands
             model => model.SelectAdjacentTab(-1), model => model.Tabs.Count > 1);
         yield return (new(Extensions, "Extensions", "Window", KeyCombo.CtrlShift('X')), model => model.ShowExtensions = true, null);
 
+        // The tabs area's numbering: tabs of the current workspace, pinned ones first.
         for (var number = 1; number <= 8; number++)
         {
-            var index = number - 1;
+            var n = number;
             yield return (new(SelectTab(number), $"Select Tab {number}", "Tab", KeyCombo.Ctrl('0' + number)),
-                model => model.Select(model.Tabs[index]), model => model.Tabs.Count > index);
+                model => model.SelectTabNumber(n), model => model.Tabs.Count > 0);
         }
         yield return (new(SelectLastTab, "Select Last Tab", "Tab", KeyCombo.Ctrl('9')),
-            model => model.Select(model.Tabs[^1]), model => model.Tabs.Count > 0);
+            model => model.SelectTabNumber(9), model => model.Tabs.Count > 0);
 
         yield return (new(CommandPalette, "Command Palette…", "Tools", KeyCombo.Ctrl('K')), model => model.ShowCommandPalette(), null);
     }

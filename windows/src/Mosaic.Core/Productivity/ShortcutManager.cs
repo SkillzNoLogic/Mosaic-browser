@@ -27,9 +27,9 @@ public sealed class ShortcutManager
 
     /// <summary>
     /// Chords the agent forwards by itself on Windows (<c>FORWARDED</c>, <c>FORWARDED_WITH_SHIFT</c>
-    /// in <c>Resources/gecko/agent.sys.mjs</c>) and that the Windows model acts on, with the
-    /// command each stands for. (The agent's Ctrl+Shift+B, "toggleBookmarksBar", is not acted on
-    /// by the Windows model, so whatever command has Ctrl+Shift+B is forwarded through the table.)
+    /// in <c>Resources/gecko/agent.sys.mjs</c>, including the library and tabs areas' additions)
+    /// and that the Windows model acts on, with the command each stands for. (Ctrl+J is caught by
+    /// the agent's downloads listener before the table is consulted; it opens the same page.)
     /// </summary>
     internal static readonly IReadOnlyDictionary<string, string> AgentBuiltIns = new Dictionary<string, string>
     {
@@ -38,6 +38,23 @@ public sealed class ShortcutManager
         ["accel+n"] = ShortcutCommands.NewTab,
         ["accel+w"] = ShortcutCommands.CloseTab,
         ["accel+shift+e"] = ShortcutCommands.ToggleEngine,
+        // Library area (Windows): bookmarkPage, showHistory, showBookmarks, toggleBookmarksBar.
+        ["accel+d"] = IntegrationShortcuts.BookmarkPage,
+        ["accel+h"] = IntegrationShortcuts.ShowHistory,
+        ["accel+shift+o"] = IntegrationShortcuts.ShowBookmarks,
+        ["accel+shift+b"] = IntegrationShortcuts.BookmarksBar,
+        // Tabs area: tabs.reopenClosed, tabs.search, tabs.select1…9.
+        ["accel+shift+t"] = IntegrationShortcuts.ReopenClosedTab,
+        ["accel+shift+a"] = IntegrationShortcuts.SearchTabs,
+        ["accel+1"] = ShortcutCommands.SelectTab(1),
+        ["accel+2"] = ShortcutCommands.SelectTab(2),
+        ["accel+3"] = ShortcutCommands.SelectTab(3),
+        ["accel+4"] = ShortcutCommands.SelectTab(4),
+        ["accel+5"] = ShortcutCommands.SelectTab(5),
+        ["accel+6"] = ShortcutCommands.SelectTab(6),
+        ["accel+7"] = ShortcutCommands.SelectTab(7),
+        ["accel+8"] = ShortcutCommands.SelectTab(8),
+        ["accel+9"] = ShortcutCommands.SelectLastTab,
     };
 
     private readonly BrowserModel model;
@@ -130,6 +147,16 @@ public sealed class ShortcutManager
         }
     }
 
+    /// <summary>
+    /// A default shortcut of some command that nothing uses any more (the user moved or removed
+    /// it). The window swallows it, so another area's own handler for that key does not act.
+    /// </summary>
+    public bool IsReleasedDefault(KeyCombo combo)
+    {
+        if (suspended || Match(combo) is not null) return false;
+        return Commands.Any(command => command.Defaults.Contains(combo));
+    }
+
     /// <summary>The command a key press triggers, or null (also while suspended).</summary>
     public string? Match(KeyCombo combo)
     {
@@ -170,6 +197,9 @@ public sealed class ShortcutManager
 
     /// <summary>Runs a command as if its shortcut had been pressed. False when it is unknown, cannot run now, or shortcuts are suspended.</summary>
     public bool Perform(string commandId) => !suspended && ShortcutCommands.Perform(commandId, model);
+
+    /// <summary>Whether the command can run now (like an enabled menu item).</summary>
+    public bool CanPerform(string commandId) => ShortcutCommands.CanPerform(commandId, model);
 
     /// <summary>Runs whatever <paramref name="combo"/> is bound to. False when nothing ran.</summary>
     public bool Perform(KeyCombo combo) => Match(combo) is { } id && Perform(id);
@@ -234,13 +264,33 @@ public sealed class ShortcutManager
         var text = table.ToJsonString();
         if (!force && text == lastPushed) return;
         lastPushed = text;
-        model.Gecko.Send("setForwardedShortcuts", table);
+        _ = SendTableAsync(table);
+    }
+
+    /// <summary>
+    /// How many chords the agent holds after the last table Mosaic sent (its own count), or null
+    /// before Gecko has answered; for <c>dump</c>, as evidence the agent took the table.
+    /// </summary>
+    public int? GeckoTableAccepted { get; private set; }
+
+    private async Task SendTableAsync(JsonArray table)
+    {
+        try
+        {
+            var reply = await model.Gecko.CallAsync("setForwardedShortcuts", table);
+            GeckoTableAccepted = reply is JsonValue value && value.TryGetValue<int>(out var count) ? count : null;
+        }
+        catch (Exception)
+        {
+            GeckoTableAccepted = null;  // Gecko went away; the next start sends the table again
+        }
     }
 
     /// <summary>Gecko started (again): its table is empty.</summary>
     internal void GeckoStarted()
     {
         lastPushed = null;
+        GeckoTableAccepted = null;
         PushToGecko(force: true);
     }
 

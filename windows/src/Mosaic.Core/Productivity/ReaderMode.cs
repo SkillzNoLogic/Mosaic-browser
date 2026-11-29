@@ -30,7 +30,9 @@ public sealed class ReaderMode
     /// <summary>Prefix of the reader page's messages (<c>chrome.webview.postMessage</c>).</summary>
     internal const string MessagePrefix = "__mosaicReader:";
 
-    private static readonly TimeSpan[] GeckoProbeDelays = [TimeSpan.FromSeconds(0.3), TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(2.5)];
+    /// <summary>Gecko judges a page some time after it loads (longer on a slow machine): ask a few times, spaced out.</summary>
+    private static readonly TimeSpan[] GeckoProbeDelays =
+        [TimeSpan.FromSeconds(0.3), TimeSpan.FromSeconds(0.7), TimeSpan.FromSeconds(1.5), TimeSpan.FromSeconds(2.5), TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(10)];
     private static readonly TimeSpan ChromiumProbeDelay = TimeSpan.FromMilliseconds(150);
 
     private sealed class TabState
@@ -43,6 +45,8 @@ public sealed class ReaderMode
         public string? ChromiumReaderUrl;
         public CancellationTokenSource? Probe;
         public IPageScriptHost? Listening;
+        /// <summary>What the last availability check got (for <c>dump</c>).</summary>
+        public string? LastProbe;
         public Action<string>? Listener;
     }
 
@@ -69,6 +73,14 @@ public sealed class ReaderMode
 
     /// <summary>A tab's reader state or the settings changed (argument: the tab, or null for settings).</summary>
     public event Action<BrowserTab?>? Changed;
+
+    private bool shutDown;
+
+    /// <summary>After <see cref="Shutdown"/> (the window has closed) nothing is told any more.</summary>
+    private void Raise(BrowserTab? tab)
+    {
+        if (!shutDown) Changed?.Invoke(tab);
+    }
 
     public bool IsActive(BrowserTab tab) => states.TryGetValue(tab.Id, out var state) && state.Active;
 
@@ -124,7 +136,7 @@ public sealed class ReaderMode
         if (value == settings) return false;
         settings = value;
         files.Write(ProductivityFiles.ReaderFile, value.ToJson());
-        Changed?.Invoke(null);
+        Raise(null);
         return true;
     }
 
@@ -137,7 +149,15 @@ public sealed class ReaderMode
     {
         if (tab is null || tab.IsStartPage || tab.Failure is not null) return false;
         if (!ProductivityServices.IsWebPage(tab.Url) && !tab.Url.StartsWith(GeckoReaderPrefix, StringComparison.Ordinal)) return false;
-        return tab.Engine == EngineKind.Gecko ? tab.GeckoId is not null : PageScripting.For(tab.Chromium)?.CanRunScripts == true;
+        if (tab.Engine == EngineKind.Gecko) return tab.GeckoId is not null;
+        try
+        {
+            return PageScripting.For(tab.Chromium)?.CanRunScripts == true;
+        }
+        catch (Exception)
+        {
+            return false;  // a browser that is closing
+        }
     }
 
     public void SetActive(bool on, BrowserTab tab)
@@ -187,7 +207,7 @@ public sealed class ReaderMode
             state.ChromiumReaderUrl = url;
             state.Active = true;
             state.Available = true;
-            Changed?.Invoke(tab);
+            Raise(tab);
         }
         else
         {
@@ -203,7 +223,7 @@ public sealed class ReaderMode
         state.Active = false;
         _ = PageScripting.For(tab.Chromium)?.ExecuteScriptAsync("window.__mosaicReader ? window.__mosaicReader.exit() : false");
         StopListening(tab);
-        Changed?.Invoke(tab);
+        Raise(tab);
     }
 
     private void Listen(BrowserTab tab, IPageScriptHost host)
@@ -250,7 +270,7 @@ public sealed class ReaderMode
                 state.ChromiumReaderUrl = null;
                 state.Active = false;
                 StopListening(tab);
-                Changed?.Invoke(tab);
+                Raise(tab);
                 break;
         }
     }
@@ -317,8 +337,9 @@ public sealed class ReaderMode
     private void TabPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (sender is not BrowserTab tab) return;
+        // The title arrives once the document is there: a good moment to ask again.
         if (e.PropertyName is nameof(BrowserTab.Url) or nameof(BrowserTab.IsLoading) or nameof(BrowserTab.Engine)
-            or nameof(BrowserTab.GeckoId) or nameof(BrowserTab.Chromium))
+            or nameof(BrowserTab.GeckoId) or nameof(BrowserTab.Chromium) or nameof(BrowserTab.Title))
         {
             PageChanged(tab);
         }
@@ -347,7 +368,7 @@ public sealed class ReaderMode
             state.Active = false;
             state.Available = false;
             if (OriginalUrl(url) is { } original) model.Load(original, tab);
-            Changed?.Invoke(tab);
+            Raise(tab);
             return;
         }
 
@@ -381,7 +402,7 @@ public sealed class ReaderMode
             state.Probe = cancel;
             _ = ProbeAsync(tab, url, state, cancel.Token);
         }
-        if (before != (state.Active, state.Available)) Changed?.Invoke(tab);
+        if (before != (state.Active, state.Available)) Raise(tab);
     }
 
     /// <summary>The address an <c>about:reader</c> page shows.</summary>
@@ -411,6 +432,7 @@ public sealed class ReaderMode
                     return;
                 }
                 var result = await host.ExecuteScriptAsync(loaded.Probe);
+                state.LastProbe = result ?? "null";
                 if (cancel.IsCancellationRequested || tab.Url != url) return;
                 SetAvailable(tab, state, result == "true");
                 return;
@@ -419,32 +441,59 @@ public sealed class ReaderMode
             foreach (var delay in GeckoProbeDelays)
             {
                 await Task.Delay(delay, model.ProductivityTime, cancel);
-                if (tab.Url != url || tab.GeckoId is not { } id || model.Gecko.Status != GeckoStatus.Running) return;
-                var info = await model.Gecko.CallAsync("readerInfo", id) as JsonObject;
+                if (tab.Url != url) return;
+                if (tab.GeckoId is not { } id || model.Gecko.Status != GeckoStatus.Running)
+                {
+                    state.LastProbe = "no Gecko tab yet";
+                    continue;
+                }
+                var info = await model.Gecko.CallAsync("readerInfo", id);
+                state.LastProbe = info?.ToJsonString() ?? "null";
                 if (cancel.IsCancellationRequested || tab.Url != url) return;
-                if (info?["available"] is JsonValue available && available.TryGetValue<bool>(out var yes) && yes)
+                if (info is JsonObject reply && reply["available"] is JsonValue available && available.TryGetValue<bool>(out var yes) && yes)
                 {
                     SetAvailable(tab, state, true);
                     return;
                 }
             }
         }
-        catch (OperationCanceledException) { }
-        catch (Exception) { /* an engine that went away: the next page change probes again */ }
+        catch (OperationCanceledException) { return; }
+        catch (Exception error)
+        {
+            state.LastProbe = "error: " + error.Message;  // an engine that went away
+        }
+        finally
+        {
+            // Not an article (yet): the next change of the page (its title, a load) asks again.
+            if (state.Probe is { } probe && probe.Token == cancel && !cancel.IsCancellationRequested) state.Probe = null;
+        }
     }
 
     private void SetAvailable(BrowserTab tab, TabState state, bool available)
     {
         if (state.Available == available) return;
         state.Available = available;
-        Changed?.Invoke(tab);
+        Raise(tab);
     }
 
     /// <summary>Before the browsers close at quit: no page-script channel may outlive its browser.</summary>
+    /// <remarks>
+    /// At quit the browsers may already be closed (WebView2 throws from a released
+    /// <c>CoreWebView2</c>), so listeners are dropped, not unsubscribed: nothing calls into an engine.
+    /// </remarks>
     internal void Shutdown()
     {
-        foreach (var tab in model.Tabs) StopListening(tab);
-        foreach (var state in states.Values) state.Probe?.Cancel();
+        shutDown = true;
+        model.Tabs.CollectionChanged -= TabsChanged;
+        foreach (var tab in watched.Values) tab.PropertyChanged -= TabPropertyChanged;
+        watched.Clear();
+        foreach (var state in states.Values)
+        {
+            state.Probe?.Cancel();
+            state.Listening = null;
+            state.Listener = null;
+        }
+        states.Clear();
     }
 
     // ---- Automation ----
@@ -460,6 +509,7 @@ public sealed class ReaderMode
                 ["active"] = IsActive(tab),
                 ["engine"] = tab.Engine.Id(),
                 ["url"] = tab.Url,
+                ["probe"] = states.TryGetValue(tab.Id, out var state) ? state.LastProbe : null,
             });
         }
         return new JsonObject { ["settings"] = settings.ToJsonObject(), ["tabs"] = tabs };

@@ -78,10 +78,22 @@ public sealed class ProductivityServices
     }
 
     /// <summary>Before quitting: releases page-script channels and waits briefly for pending saves.</summary>
+    /// <remarks>Never throws: it runs while the window closes.</remarks>
     public void Shutdown()
     {
-        Reader.Shutdown();
-        Files.Flush().Wait(TimeSpan.FromSeconds(2));
+        try
+        {
+            model.Gecko.StatusChanged -= GeckoStatusChanged;
+            model.Gecko.SnapshotReceived -= GeckoSnapshot;
+            Reader.Shutdown();
+            SpeedDial.Shutdown();
+            Favicons.Shutdown();
+            Files.Flush().Wait(TimeSpan.FromSeconds(2));
+        }
+        catch (Exception)
+        {
+            // Quitting: whatever is left is not worth a crash report.
+        }
     }
 
     internal static bool IsWebPage(string url) =>

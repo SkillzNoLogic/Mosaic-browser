@@ -16,6 +16,8 @@ public sealed class SpeedDialModel
     private readonly BrowserModel model;
     private readonly ProductivityFiles files;
     private SpeedDial dial = new();
+    private IReadOnlyList<(string Title, string Url)> topSiteCandidates = [];
+    private Task? refreshingTopSites;
 
     internal SpeedDialModel(BrowserModel model, ProductivityFiles files)
     {
@@ -31,26 +33,57 @@ public sealed class SpeedDialModel
 
     public event Action? Changed;
 
+    private bool shutDown;
+
+    private void Raise()
+    {
+        if (!shutDown) Changed?.Invoke();
+    }
+
+    /// <summary>The window has closed: late work (a top-site refresh) tells nobody.</summary>
+    internal void Shutdown() => shutDown = true;
+
     internal async Task LoadAsync()
     {
         var text = await Task.Run(() => files.Read(ProductivityFiles.SpeedDialFile));
         if (text is not null && SpeedDial.FromJson(text) is { } loaded)
         {
             dial = loaded;
-            Changed?.Invoke();
+            Raise();
         }
     }
 
-    /// <summary>Pinned sites, then top sites from the library.</summary>
+    /// <summary>Pinned sites, then the library's most visited sites (looked up now; instant).</summary>
     public (IReadOnlyList<SpeedDialSite> Pinned, IReadOnlyList<SpeedDialSite> TopSites) Tiles()
     {
-        IReadOnlyList<(string Title, string Url)> candidates = [];
-        if (dial.ShowsTopSites && ProductivityIntegration.TopSites is { } topSites)
+        topSiteCandidates = CurrentTopSites();
+        return (dial.Pinned, dial.VisibleTopSites(topSiteCandidates, TopSiteLimit));
+    }
+
+    private IReadOnlyList<(string Title, string Url)> CurrentTopSites()
+    {
+        if (!dial.ShowsTopSites || ProductivityIntegration.TopSites is not { } topSites) return [];
+        try { return topSites(model, TopSiteLimit * 2); }
+        catch (Exception) { return []; }
+    }
+
+    /// <summary>
+    /// The library fills its index in the background after start: looks again a few times, and
+    /// raises <see cref="Changed"/> when the most visited sites differ from what was drawn.
+    /// </summary>
+    public Task RefreshTopSitesAsync() => refreshingTopSites is { IsCompleted: false } running ? running : refreshingTopSites = RefreshCoreAsync();
+
+    private async Task RefreshCoreAsync()
+    {
+        foreach (var delay in new[] { 0, 1500, 3000, 6000 })
         {
-            try { candidates = topSites(model, TopSiteLimit * 2); }
-            catch (Exception) { }
+            if (delay > 0) await Task.Delay(TimeSpan.FromMilliseconds(delay), model.ProductivityTime);
+            var found = CurrentTopSites();
+            if (found.SequenceEqual(topSiteCandidates)) continue;
+            topSiteCandidates = found;
+            Raise();
+            return;
         }
-        return (dial.Pinned, dial.VisibleTopSites(candidates, TopSiteLimit));
     }
 
     /// <exception cref="SpeedDialException">Not a web address, or already pinned.</exception>
@@ -120,6 +153,7 @@ public sealed class SpeedDialModel
     {
         dial.ShowsTopSites = shows;
         Save();
+        if (shows) _ = RefreshTopSitesAsync();
     }
 
     public void SetShowsIcons(bool shows)
@@ -132,7 +166,7 @@ public sealed class SpeedDialModel
     {
         SaveError = null;
         files.Write(ProductivityFiles.SpeedDialFile, dial.ToJson(), error => SaveError = $"Speed Dial could not be saved: {error.Message}");
-        Changed?.Invoke();
+        Raise();
     }
 
     /// <summary>Automation's <c>speedDial</c> edits (same JSON as macOS); returns "ok" or why not.</summary>
@@ -187,6 +221,7 @@ public sealed class SpeedDialModel
             ["showsTopSites"] = dial.ShowsTopSites,
             ["showsIcons"] = dial.ShowsIcons,
             ["topSitesSource"] = ProductivityIntegration.TopSites is null ? "none" : "library",
+            ["topSiteCandidates"] = topSiteCandidates.Count,
             ["saveError"] = SaveError,
         };
     }

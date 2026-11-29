@@ -33,7 +33,13 @@ internal sealed class SpeedDialView : UserControl
     private readonly TextBlock error;
     private readonly Button optionsButton;
 
-    public SpeedDialView(BrowserModel model)
+    /// <summary>The Speed Dial shown on the start page (for automation), or null.</summary>
+    public static SpeedDialView? Embedded { get; set; }
+
+    /// <summary>The start page's New Tab background (for automation), or null.</summary>
+    public static NewTabBackdrop? EmbeddedBackdrop { get; set; }
+
+    public SpeedDialView(BrowserModel model, bool embedded = false)
     {
         this.model = model;
         dial = model.Productivity.SpeedDial;
@@ -68,13 +74,31 @@ internal sealed class SpeedDialView : UserControl
         stack.Children.Add(header);
         stack.Children.Add(grid);
         stack.Children.Add(error);
-        Content = new ScrollViewer { Content = stack, VerticalAlignment = VerticalAlignment.Center, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+        var scroller = new ScrollViewer
+        {
+            Content = stack,
+            VerticalAlignment = embedded ? VerticalAlignment.Top : VerticalAlignment.Center,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+        };
+        if (embedded)
+        {
+            Content = scroller;  // the start page paints the background
+        }
+        else
+        {
+            // mosaic://newtab: the configured New Tab background behind the tiles.
+            var page = new Grid();
+            page.Children.Add(new NewTabBackdrop(model));
+            page.Children.Add(scroller);
+            Content = page;
+        }
 
         Loaded += (_, _) =>
         {
             dial.Changed += Rebuild;
             favicons.IconReady += IconReady;
             _ = model.Productivity.StartAsync();
+            _ = dial.RefreshTopSitesAsync();
             Rebuild();
         };
         Unloaded += (_, _) =>
@@ -86,7 +110,22 @@ internal sealed class SpeedDialView : UserControl
 
     private void IconReady(string host) => Rebuild();
 
+    /// <summary>Tiles currently drawn (pinned, top sites), for automation.</summary>
+    public int TileCount => Math.Max(0, grid.Children.Count - 1);
+
     private void Rebuild()
+    {
+        try
+        {
+            RebuildCore();
+        }
+        catch (Exception)
+        {
+            // The window is closing.
+        }
+    }
+
+    private void RebuildCore()
     {
         grid.Children.Clear();
         var (pinned, topSites) = dial.Tiles();

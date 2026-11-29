@@ -731,6 +731,7 @@ public sealed partial class BrowserModel : ObservableObject
             return;
         }
         if (RefusesEngineSwitch(kind)) return; // privacy: private tabs stay on Chromium
+        if (ProductivityMovesReaderPage(kind)) return;  // productivity: a Gecko reader page moves as its article (Chromium cannot load about:reader)
         if (PlatformBeginSafeSwitch(kind)) return;  // platform: keeps the page until the other engine has loaded it
         SetEnginePreference(kind, remember: true);
         if (selectedTab is not { } tab || tab.Engine == kind) return;

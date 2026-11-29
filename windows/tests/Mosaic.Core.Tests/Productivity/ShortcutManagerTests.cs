@@ -6,6 +6,8 @@ using static Mosaic.Core.Tests.Productivity.ProductivityTestSupport;
 
 namespace Mosaic.Core.Tests.Productivity;
 
+/// <remarks>Shares the process-wide registries (palette, shortcut catalogue): runs apart from other collections.</remarks>
+[Collection(ProductivityStatics.Name)]
 public class ShortcutManagerTests
 {
     [Fact]
@@ -142,11 +144,15 @@ public class ShortcutManagerTests
         await fixture.Model.Productivity.StartAsync();
         Assert.Empty(fixture.Gecko.CallsTo("setForwardedShortcuts"));
 
+        fixture.Gecko.Handlers["setForwardedShortcuts"] = args => System.Text.Json.Nodes.JsonValue.Create(((System.Text.Json.Nodes.JsonArray)args[0]!).Count);
         fixture.OpenGeckoTab("https://example.com/");
+        await TestLoop.Settle();
         var sent = Assert.Single(fixture.Gecko.CallsTo("setForwardedShortcuts"));
+        Assert.Equal(((System.Text.Json.Nodes.JsonArray)sent[0]!).Count, shortcuts.GeckoTableAccepted);
         Assert.Contains(Chords(sent[0]), chord => chord == "accel+k");
 
         shortcuts.Assign(Key("ctrl+j"), shortcuts.Command(ShortcutCommands.CommandPalette)!);
+        await TestLoop.Settle();
         Assert.Equal(2, fixture.Gecko.CallsTo("setForwardedShortcuts").Count);
         Assert.Contains(Chords(fixture.Gecko.CallsTo("setForwardedShortcuts")[1][0]), chord => chord == "accel+j");
 

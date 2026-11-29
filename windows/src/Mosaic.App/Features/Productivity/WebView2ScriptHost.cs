@@ -24,6 +24,7 @@ internal sealed class WebView2ScriptHost : IPageScriptHost
 
     public static IPageScriptHost? Resolve(IChromiumBrowser browser)
     {
+        if (browser is Chromium.WebView2Browser chromium) return new WebView2ScriptHost(chromium.View);
         foreach (var property in browser.GetType().GetProperties(BindingFlags.Public | BindingFlags.Instance))
         {
             if (typeof(WebView2).IsAssignableFrom(property.PropertyType) && property.GetValue(browser) is WebView2 view)
@@ -34,7 +35,14 @@ internal sealed class WebView2ScriptHost : IPageScriptHost
         return null;
     }
 
-    public bool CanRunScripts => view.CoreWebView2 is not null;
+    public bool CanRunScripts
+    {
+        get
+        {
+            try { return view.CoreWebView2 is not null; }
+            catch (Exception) { return false; }  // a closed control
+        }
+    }
 
     public async Task<string?> ExecuteScriptAsync(string script)
     {
@@ -86,9 +94,15 @@ internal sealed class WebView2ScriptHost : IPageScriptHost
 
     private void Unsubscribe()
     {
-        view.CoreWebView2Initialized -= OnInitialized;
-        if (subscribed is null) return;
-        subscribed.WebMessageReceived -= OnMessage;
+        try
+        {
+            view.CoreWebView2Initialized -= OnInitialized;
+            if (subscribed is not null) subscribed.WebMessageReceived -= OnMessage;
+        }
+        catch (Exception)
+        {
+            // The browser is already closed.
+        }
         subscribed = null;
     }
 
