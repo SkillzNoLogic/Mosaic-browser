@@ -1,0 +1,185 @@
+# Mosaic for Windows: release assets. Run by hand (Actions > Windows release > Run workflow).
+#
+# Builds, from the version in windows/Directory.Build.props:
+#   Mosaic-<version>-windows-x64.zip, Mosaic-<version>-windows-arm64.zip    (what the in-app updater installs)
+#   Mosaic-<version>-windows-x64-setup.exe, Mosaic-<version>-windows-arm64-setup.exe    (installers)
+# then installs each installer on its own architecture, smoke-tests the installed Mosaic and
+# uninstalls it again.
+#
+# Nothing is published from here. The zips must be signed on the release Mac (the release key
+# is only in its Keychain): download the "Mosaic-windows-release" artifact, run
+#   swift Scripts/sign-update.swift Mosaic-<version>-windows-*.zip
+# and attach the zips, their .sig files, the installers and the .sha256 files to release
+# v<version>.
+name: Windows release
+
+on:
+  workflow_dispatch:
+  # workflow_dispatch needs this file on the default branch; until Windows is merged there,
+  # a push that changes the release tooling runs it.
+  push:
+    branches: [win-next]
+    paths:
+      - 'windows/installer/**'
+      - 'windows/scripts/release/**'
+      - '.github/workflows/windows-release.yml'
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: powershell
+
+jobs:
+  build:
+    name: Build zips and installers
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+
+      - name: Set up .NET 10
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Set up Node.js (for esbuild, which bundles the content blocker)
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+
+      - name: Build the content blocker
+        run: .\windows\scripts\bootstrap.ps1 -BlockerOnly
+
+      - name: Unit tests, then the release zips
+        run: .\windows\scripts\release\release.ps1
+
+      - name: Installers
+        run: .\windows\scripts\release\installer.ps1 -InstallInnoSetup
+
+      - name: Checksums for the zips
+        run: |
+          Get-ChildItem windows\publish -Filter 'Mosaic-*-windows-*.zip' | ForEach-Object {
+            $hash = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            Set-Content -LiteralPath "$($_.FullName).sha256" -Value ("{0}  {1}" -f $hash, $_.Name) -Encoding ASCII
+          }
+          Get-ChildItem windows\publish -File | Format-Table Name, Length -AutoSize | Out-String -Width 200 | Write-Host
+
+      - name: Upload the release assets
+        uses: actions/upload-artifact@v7
+        with:
+          name: Mosaic-windows-release
+          path: |
+            windows/publish/Mosaic-*-windows-*.zip
+            windows/publish/Mosaic-*-windows-*-setup.exe
+            windows/publish/Mosaic-*.sha256
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+
+  install:
+    name: Install, smoke-test, uninstall (${{ matrix.arch }})
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: windows-latest
+          - arch: arm64
+            runner: windows-11-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+
+      - name: Download the release assets
+        uses: actions/download-artifact@v8
+        with:
+          name: Mosaic-windows-release
+          path: release
+
+      - name: Make sure the WebView2 runtime is installed
+        run: |
+          $client = '{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
+          $keys = @(
+            "Registry::HKEY_LOCAL_MACHINE\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\$client",
+            "Registry::HKEY_CURRENT_USER\Software\Microsoft\EdgeUpdate\Clients\$client"
+          )
+          $found = $false
+          foreach ($key in $keys) {
+            $entry = Get-ItemProperty -LiteralPath $key -Name pv -ErrorAction SilentlyContinue
+            if ($entry -and $entry.pv -and $entry.pv -ne '0.0.0.0') { Write-Host "WebView2 runtime $($entry.pv)"; $found = $true }
+          }
+          if (-not $found) {
+            $ProgressPreference = 'SilentlyContinue'
+            $setup = Join-Path $env:RUNNER_TEMP 'MicrosoftEdgeWebview2Setup.exe'
+            Invoke-WebRequest -Uri 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile $setup -UseBasicParsing
+            $signature = Get-AuthenticodeSignature -LiteralPath $setup
+            if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation') { throw "WebView2 bootstrapper signature: $($signature.Status)" }
+            $install = Start-Process -FilePath $setup -ArgumentList '/silent', '/install' -Wait -PassThru
+            if ($install.ExitCode -ne 0) { throw "WebView2 setup failed ($($install.ExitCode))." }
+          }
+
+      - name: Install with the installer (silently, as this user)
+        run: |
+          $setup = Get-ChildItem release -Filter 'Mosaic-*-windows-${{ matrix.arch }}-setup.exe' | Select-Object -First 1
+          if (-not $setup) { throw 'No installer for ${{ matrix.arch }}.' }
+          $log = Join-Path $env:RUNNER_TEMP 'install.log'
+          $run = Start-Process -FilePath $setup.FullName -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=$log" -Wait -PassThru
+          Get-Content -LiteralPath $log -Tail 20 | Write-Host
+          if ($run.ExitCode -ne 0) { throw "The installer exited with $($run.ExitCode)." }
+          $app = Join-Path $env:LOCALAPPDATA 'Programs\Mosaic'
+          foreach ($file in 'Mosaic.exe', 'unins000.exe', 'unins000.dat', 'LICENSE') {
+            if (-not (Test-Path -LiteralPath (Join-Path $app $file))) { throw "$file is not in $app." }
+          }
+          $shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'Mosaic.lnk'
+          if (-not (Test-Path -LiteralPath $shortcut)) { throw "No Start menu shortcut at $shortcut." }
+          $uninstall = Get-ChildItem 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall' | Get-ItemProperty | Where-Object { $_.DisplayName -eq 'Mosaic' }
+          if (-not $uninstall) { throw 'Mosaic is not listed in Installed apps.' }
+          Write-Host "Installed Mosaic $($uninstall.DisplayVersion) in $app"
+          $machine = (Get-Item (Join-Path $app 'Mosaic.exe')).VersionInfo
+          Write-Host "Mosaic.exe $($machine.ProductVersion)"
+
+      - name: Install the Gecko engine (Firefox ESR)
+        continue-on-error: true
+        run: .\windows\scripts\bootstrap.ps1 -SkipBlocker
+
+      - name: Smoke test the installed Mosaic
+        run: .\windows\scripts\smoke.ps1 -AppPath "$env:LOCALAPPDATA\Programs\Mosaic\Mosaic.exe" -OutputDirectory windows\artifacts\installed-smoke
+
+      - name: Install again over itself (upgrade path)
+        run: |
+          $setup = Get-ChildItem release -Filter 'Mosaic-*-windows-${{ matrix.arch }}-setup.exe' | Select-Object -First 1
+          $run = Start-Process -FilePath $setup.FullName -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
+          if ($run.ExitCode -ne 0) { throw "The second install exited with $($run.ExitCode)." }
+
+      - name: Uninstall (silently)
+        run: |
+          $app = Join-Path $env:LOCALAPPDATA 'Programs\Mosaic'
+          # What "Make Mosaic the default browser" would have written, to check the uninstaller removes it.
+          New-Item -Path 'HKCU:\Software\Classes\MosaicURL\shell\open\command' -Force | Out-Null
+          Set-ItemProperty -Path 'HKCU:\Software\Classes\MosaicURL\shell\open\command' -Name '(default)' -Value "`"$app\Mosaic.exe`" --single-argument %1"
+          New-Item -Path 'HKCU:\Software\Clients\StartMenuInternet\Mosaic' -Force | Out-Null
+          $run = Start-Process -FilePath (Join-Path $app 'unins000.exe') -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
+          if ($run.ExitCode -ne 0) { throw "The uninstaller exited with $($run.ExitCode)." }
+          # The uninstaller finishes from a temporary copy of itself; give it a moment.
+          for ($i = 0; $i -lt 30 -and (Test-Path -LiteralPath $app); $i++) { Start-Sleep -Seconds 1 }
+          if (Test-Path -LiteralPath $app) { Get-ChildItem -LiteralPath $app -Recurse | Select-Object -First 20 FullName | Write-Host; throw "$app is still there." }
+          if (Test-Path 'HKCU:\Software\Classes\MosaicURL') { throw 'The default-browser registration was not removed.' }
+          if (Test-Path 'HKCU:\Software\Clients\StartMenuInternet\Mosaic') { throw 'The StartMenuInternet registration was not removed.' }
+          $shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'Mosaic.lnk'
+          if (Test-Path -LiteralPath $shortcut) { throw 'The Start menu shortcut is still there.' }
+          Write-Host 'Uninstalled cleanly.'
+
+      - name: Upload the smoke-test evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: installed-smoke-${{ matrix.arch }}
+          path: windows/artifacts
+          if-no-files-found: ignore
+          retention-days: 7

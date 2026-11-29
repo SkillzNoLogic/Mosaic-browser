@@ -6,7 +6,7 @@
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
     <!-- Lets the Windows-only projects compile (not run) on macOS and Linux. -->
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
-    <Version>0.1.0</Version>
+    <Version>0.3.1</Version>
     <Company>Mosaic</Company>
     <Product>Mosaic</Product>
   </PropertyGroup>

@@ -206,6 +206,14 @@ public static class UpdatePackage
                     foreach ($proc in $alive) { try { [void]$proc.WaitForExit(3000) } catch { } }
                 }
 
+                # Mosaic installed with its installer keeps the uninstaller (Inno Setup's unins000.exe
+                # and unins000.dat) in the install folder: carry it into the new version.
+                if (Test-Path -LiteralPath $Target) {
+                    foreach ($file in @(Get-ChildItem -LiteralPath $Target -Filter 'unins*' -ErrorAction SilentlyContinue | Where-Object { -not $_.PSIsContainer })) {
+                        try { Copy-Item -LiteralPath $file.FullName -Destination (Join-Path $Staged $file.Name) -Force }
+                        catch { Say ("could not keep {0}: {1}" -f $file.Name, $_.Exception.Message) }
+                    }
+                }
                 $backup = '{0}.previous-{1}' -f $Target, $PID
                 if (Test-Path -LiteralPath $Target) {
                     if (-not (Move-WithRetry $Target $backup)) { Say 'could not move the old version aside; update not installed'; exit 1 }

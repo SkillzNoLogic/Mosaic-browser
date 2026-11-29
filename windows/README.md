@@ -23,7 +23,7 @@ The Windows version of [Mosaic](../README.md), the two-engine web browser: C# an
   Icons, Segoe MDL2 Assets on Windows 10), title bar with Snap Layouts, default-browser
   registration, notifications, jump list, taskbar progress, native menus, drag and drop.
 
-**Status: pre-release, not yet published as a download.** Every feature above has been run on
+**Status: preview.** Every feature above has been run on
 GitHub's Windows runners (x64 and ARM64) through Mosaic's automation pipe, with screenshots; the
 checklist with the evidence for each item is [`To Do.md`](To%20Do.md). What has not been tried
 by a person at a Windows PC (Windows Hello, real notifications, mouse drags, Snap Layouts, the
@@ -95,11 +95,29 @@ not visible at start are built on first use.
 
 ## Releasing
 
-`scripts/release/release.ps1` builds `Mosaic-<version>-windows-x64.zip` and `-windows-arm64.zip`.
-Sign both on the release Mac with `swift Scripts/sign-update.swift <zips>` (the same Ed25519 key
-as macOS) and attach the zips and their `.sig` files to the same `v<version>` GitHub release as
-the macOS assets; the in-app updater installs only signed zips. Set `<Version>` in
-`Directory.Build.props` to the release version first.
+The **Windows release** workflow (`.github/workflows/windows-release.yml`) builds, from
+`<Version>` in `Directory.Build.props`:
+
+- `Mosaic-<version>-windows-x64.zip` and `-arm64.zip`, which the in-app updater installs
+  (`scripts/release/release.ps1`), and
+- `Mosaic-<version>-windows-x64-setup.exe` and `-arm64-setup.exe`, the installers
+  (`scripts/release/installer.ps1`, Inno Setup, `installer/Mosaic.iss`),
+
+then installs each installer on its own architecture, smoke-tests the installed Mosaic, installs
+over it and uninstalls it. Sign the zips on the release Mac with
+`swift Scripts/sign-update.swift <zips>` (the same Ed25519 key as macOS) and attach the zips,
+their `.sig` files, the installers and the `.sha256` files to the same `v<version>` GitHub release
+as the macOS assets; the in-app updater installs only signed zips.
+
+## Installing
+
+Download `Mosaic-<version>-windows-x64-setup.exe` (or `-arm64-setup.exe` for ARM PCs) from the
+[latest release](https://github.com/SkillzNoLogic/Mosaic-browser/releases/latest) and run it. It
+installs for your account only, into `%LOCALAPPDATA%\Programs\Mosaic`, with no administrator
+prompt, and adds Mosaic to the Start menu and Installed apps. Mosaic then updates itself from
+Settings › About & Updates. Uninstalling asks whether to delete your data too
+(`%LOCALAPPDATA%\Mosaic`). The zips are the same app without an installer: extract one to a folder
+you own and run `Mosaic.exe`.
 
 ## Known limitations
 

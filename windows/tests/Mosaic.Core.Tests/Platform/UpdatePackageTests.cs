@@ -161,6 +161,8 @@ public class UpdatePackageTests
         // The new "Mosaic.exe" is cmd.exe, so the relaunch leaves a file behind.
         File.Copy(System32("cmd.exe"), Path.Combine(staged, "Mosaic.exe"));
         var marker = Path.Combine(root, "relaunched.txt");
+        // The installer's uninstaller lives in the install folder and must survive the update.
+        File.WriteAllText(Path.Combine(target, "unins000.dat"), "uninstall log");
 
         using var mosaic = Process.Start(new ProcessStartInfo(Path.Combine(target, "mosaic-stand-in.exe"), "-n 3 127.0.0.1") { CreateNoWindow = true, UseShellExecute = false })!;
         using var child = Process.Start(new ProcessStartInfo(Path.Combine(target, "child-stand-in.exe"), "-n 6 127.0.0.1") { CreateNoWindow = true, UseShellExecute = false })!;
@@ -174,6 +176,7 @@ public class UpdatePackageTests
         // The child outlived "Mosaic" by about three seconds and was waited for, not stopped.
         Assert.Equal(0, child.ExitCode);
         Assert.Equal("new", File.ReadAllText(Path.Combine(target, "version.txt")));
+        Assert.Equal("uninstall log", File.ReadAllText(Path.Combine(target, "unins000.dat")));
         Assert.False(Directory.Exists(staged));
         Assert.Equal(["Mosaic"], Directory.GetDirectories(Path.Combine(root, "Apps")).Select(Path.GetFileName));
         Assert.Contains("installed", output);
