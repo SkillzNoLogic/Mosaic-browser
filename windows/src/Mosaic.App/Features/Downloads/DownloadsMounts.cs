@@ -97,8 +97,10 @@ internal static class DownloadsMounts
         // The registry look-up stays off the UI thread; the settings page refreshes it when shown.
         _ = Task.Run(fdm.Refresh);
 
+        var engine = model.ChromiumAvailable ? EngineOf(mainWindow) : null;
         chromium = new WebView2Downloads(downloads, WindowHandle, ReputationChecks,
-            model.ChromiumAvailable && EngineOf(mainWindow) is { } engine ? engine.GetEnvironmentAsync : null);
+            engine is null ? null : engine.GetEnvironmentAsync,
+            engine is null ? null : engine.CreateBrowser);
         downloads.Chromium = chromium;
         WatchForWebViews(model);
 

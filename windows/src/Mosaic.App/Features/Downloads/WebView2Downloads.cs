@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using Microsoft.Web.WebView2.Core;
+using Mosaic.Core.Browser;
 using Mosaic.Core.Downloads;
 using WebView2Control = Microsoft.UI.Xaml.Controls.WebView2;
 
@@ -20,7 +21,8 @@ namespace Mosaic.App.Features.Downloads;
 /// the manager downloads it with Gecko instead (<see cref="DownloadManager.ChromiumStartFailed"/>).</para>
 /// </remarks>
 internal sealed class WebView2Downloads(
-    DownloadManager manager, nint window, bool reputationChecks, Func<Task<CoreWebView2Environment>>? environmentSource = null)
+    DownloadManager manager, nint window, bool reputationChecks, Func<Task<CoreWebView2Environment>>? environmentSource = null,
+    Func<string, IChromiumBrowser>? browserFactory = null)
     : IChromiumDownloadService
 {
     private static readonly TimeSpan HelperPatience = TimeSpan.FromSeconds(30);
@@ -123,6 +125,13 @@ internal sealed class WebView2Downloads(
         var operation = args.DownloadOperation;
         var download = new WebView2Download(operation, sender);
         string? requested = null;
+        // The helper is a hidden browser of the Chromium engine (attached through AttachChromium,
+        // so with no tab): recognised by the URL it was sent to.
+        if (!fromHelper && tabId is null && helperJob is { } current &&
+            (operation.Uri == current.Url || SafeSource(sender) is { } source && (source == current.Url || source == "about:blank")))
+        {
+            fromHelper = true;
+        }
         if (fromHelper && helperJob is { } job)
         {
             requested = job.Url;
@@ -166,6 +175,12 @@ internal sealed class WebView2Downloads(
         {
             Safely(deferral.Complete);
         }
+    }
+
+    private static string? SafeSource(CoreWebView2 core)
+    {
+        try { return core.Source; }
+        catch (Exception) { return null; }
     }
 
     private static void Safely(Action action)
@@ -245,6 +260,7 @@ internal sealed class WebView2Downloads(
         try
         {
             Trace($"helper: fetching {url}, try {attempt} (environment {(environment is null ? "not yet known" : "known")})");
+            if (browserFactory is not null) return await TryHelperBrowserAsync(url);
             controller = await CreateHelperAsync();
             Trace($"helper: {(controller is null ? "unavailable" : "ready")}");
             if (controller is null) return false;
@@ -266,6 +282,60 @@ internal sealed class WebView2Downloads(
             helperJob = null;
             if (controller is not null) _ = CloseWhenDoneAsync(controller, job?.Download);
         }
+    }
+
+    /// <summary>
+    /// The helper as a hidden browser of the Chromium engine (the same control and set-up as a
+    /// tab's, never shown): sent to <paramref name="url"/>, then closed once its download is over.
+    /// </summary>
+    private async Task<bool?> TryHelperBrowserAsync(string url)
+    {
+        var job = new HelperJob(url);
+        helperJob = job;
+        IChromiumBrowser? browser = null;
+        try
+        {
+            browser = browserFactory!(url);
+            browser.LoadStateChanged += state =>
+            {
+                // A page that loaded (rather than a file) is not a download, unless DownloadStarting follows.
+                if (state.IsLoading) return;
+                Task.Delay(TimeSpan.FromSeconds(2)).ContinueWith(
+                    _ => job.Outcome.TrySetResult(false), TaskScheduler.FromCurrentSynchronizationContext());
+            };
+            browser.Failed += _ => job.Outcome.TrySetResult(false);
+            var finished = await Task.WhenAny(job.Outcome.Task, Task.Delay(HelperPatience));
+            bool? result = finished == job.Outcome.Task ? job.Outcome.Task.Result : null;
+            Trace($"helper browser: {url} {(result == true ? "is a file" : result == false ? "is a page" : "did not answer")}");
+            return result;
+        }
+        catch (Exception error)
+        {
+            Trace($"helper browser: {url} failed: {error.Message}");
+            return false;
+        }
+        finally
+        {
+            helperJob = null;
+            if (browser is not null) _ = CloseBrowserWhenDoneAsync(browser, job.Download);
+        }
+    }
+
+    private static async Task CloseBrowserWhenDoneAsync(IChromiumBrowser browser, WebView2Download? download)
+    {
+        try
+        {
+            while (download is not null &&
+                   download.State is ChromiumDownloadState.InProgress or ChromiumDownloadState.Paused or ChromiumDownloadState.AwaitingVerdict)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(5));
+            }
+        }
+        catch (Exception)
+        {
+        }
+        Safely(browser.Close);
+        if (browser is Mosaic.App.Chromium.WebView2Browser { View: var view }) Safely(() => (view.Parent as Microsoft.UI.Xaml.Controls.Panel)?.Children.Remove(view));
     }
 
     private async Task CloseWhenDoneAsync(CoreWebView2Controller controller, WebView2Download? download)
