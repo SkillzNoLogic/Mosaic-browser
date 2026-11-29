@@ -63,7 +63,7 @@ jobs:
         run: |
           Get-ChildItem windows\publish -Filter 'Mosaic-*-windows-*.zip' | ForEach-Object {
             $hash = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
-            Set-Content -LiteralPath "$($_.FullName).sha256" -Value ("{0}  {1}" -f $hash, $_.Name) -Encoding ASCII
+            [System.IO.File]::WriteAllText("$($_.FullName).sha256", ("{0}  {1}`n" -f $hash, $_.Name))
           }
           Get-ChildItem windows\publish -File | Format-Table Name, Length -AutoSize | Out-String -Width 200 | Write-Host
 

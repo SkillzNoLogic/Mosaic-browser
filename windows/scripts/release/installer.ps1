@@ -66,7 +66,8 @@ foreach ($rid in $Runtime) {
     $installer = Join-Path $publishRoot "Mosaic-$version-windows-$architecture-setup.exe"
     if (-not (Test-Path -LiteralPath $installer)) { throw "ISCC did not produce $installer." }
     $hash = (Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash.ToLowerInvariant()
-    Set-Content -LiteralPath "$installer.sha256" -Value ("{0}  {1}" -f $hash, (Split-Path -Leaf $installer)) -Encoding ASCII
+    # LF, not Set-Content's CRLF: shasum -c on macOS and Linux reads the CR as part of the name.
+    [System.IO.File]::WriteAllText("$installer.sha256", ("{0}  {1}`n" -f $hash, (Split-Path -Leaf $installer)))
     Write-Host "==> $installer"
     Write-Host "    SHA-256 $hash"
 }
