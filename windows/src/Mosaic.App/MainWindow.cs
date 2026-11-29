@@ -145,6 +145,9 @@ public sealed class MainWindow : Window
     /// <summary>The page area (both engines). The shell places it in its layout.</summary>
     public ContentArea ContentArea { get; }
 
+    /// <summary>The Chromium engine (WebView2): its shared environment, for areas that need a browser of their own.</summary>
+    internal WebView2Engine Chromium => chromium;
+
     /// <summary>
     /// The window's content, which never changes after start-up (the shell is its child). The
     /// place for window-wide <c>KeyboardAccelerators</c> and input handlers (start-up hooks).

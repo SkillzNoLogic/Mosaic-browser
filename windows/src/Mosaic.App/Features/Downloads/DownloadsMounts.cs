@@ -163,13 +163,8 @@ internal static class DownloadsMounts
     /// <summary>
     /// The window's Chromium engine, for its shared environment (the helper that starts
     /// <c>download &lt;url&gt;</c> before any Chromium tab exists).
-    /// TODO(winui): replace with a public accessor (e.g. <c>MainWindow.Chromium</c>) — this reads the
-    /// window's private field.
     /// </summary>
-    private static WebView2Engine? EngineOf(Window window) =>
-        window.GetType()
-            .GetFields(global::System.Reflection.BindingFlags.Instance | global::System.Reflection.BindingFlags.NonPublic)
-            .FirstOrDefault(field => field.FieldType == typeof(WebView2Engine))?.GetValue(window) as WebView2Engine;
+    private static WebView2Engine? EngineOf(Window window) => (window as MainWindow)?.Chromium;
 
     /// <summary>Opens Settings › Downloads (in the main window).</summary>
     public static Task OpenSettingsAsync(BrowserModel model)
