@@ -512,6 +512,15 @@ function describeDownload(download) {
   try {
     referrer = download.source.referrerInfo?.originalReferrer?.spec ?? "";
   } catch (_) {}
+  // The tab the download started from (Mosaic keeps such tabs awake while it runs); null for
+  // downloads Mosaic started itself or whose page has gone.
+  let tabId = null;
+  try {
+    const contextId = download.source.browsingContextId;
+    const browser = contextId ? BrowsingContext.get(contextId)?.top?.embedderElement : null;
+    const tab = browser ? browserWindow()?.gBrowser?.getTabForBrowser(browser) : null;
+    tabId = tab ? idOf(tab) : null;
+  } catch (_) {}
   return {
     id: downloads.ids.get(download),
     url: download.source.url,
@@ -527,6 +536,7 @@ function describeDownload(download) {
     restored: downloads.restored.has(download),
     private: !!download.source.isPrivate,
     startTime: download.startTime ? download.startTime.getTime() : 0,
+    tabId,
   };
 }
 

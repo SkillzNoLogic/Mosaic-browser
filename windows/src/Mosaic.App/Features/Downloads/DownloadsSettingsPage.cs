@@ -105,8 +105,10 @@ internal sealed class DownloadsSettingsPage : UserControl
         Section("Safety");
         root.Children.Add(Card(Explained("checkmark.shield",
             "Every download is marked as coming from the internet (the Mark of the Web, with its address), so Windows SmartScreen and Office's Protected View check it when it is opened.")));
+        root.Children.Add(Card(Explained("exclamationmark.shield",
+            "Files downloaded in Chromium tabs are also checked by Microsoft Defender SmartScreen as they download, which looks them up with Microsoft. A file it flags is held back until you review it and choose to keep or delete it.")));
         root.Children.Add(Card(Explained("exclamationmark.triangle",
-            "Mosaic warns before you open programs, installers, disk images, scripts and shortcuts, files whose names disguise their type (such as “invoice.pdf.exe”), and files you have already downloaded. These checks happen on your PC; nothing about your files is sent anywhere.")));
+            "Mosaic warns before you open programs, installers, disk images, scripts and shortcuts, files whose names disguise their type (such as “invoice.pdf.exe”), and files you have already downloaded. Mosaic's own checks happen on your PC and send nothing anywhere.")));
 
         // ---- Free Download Manager ----
         Section("Free Download Manager" + (downloads.Fdm.Version is { } version ? $"  {version}" : ""));

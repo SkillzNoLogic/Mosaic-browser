@@ -29,15 +29,24 @@ public sealed partial class BrowserModel
             OpenPage = ShowDownloadsPage,
             IsPageShown = () => SelectedTab?.Url == DownloadsPageUrl,
             CurrentEngine = () => Engine,
+            SetTabDownloading = SetDownloadActive, // tabs: keep the tab awake while it downloads
+            GeckoTab = geckoId => Tabs.FirstOrDefault(tab => tab.GeckoId == geckoId)?.Id,
         };
         _ = manager.LoadAsync();
         return manager;
     }
 
-    /// <summary>Selects the tab showing the Downloads page, or opens one (Ctrl+J).</summary>
+    /// <summary>Selects the tab showing the Downloads page, or opens it (Ctrl+J), as macOS does.</summary>
     public void ShowDownloadsPage()
     {
-        if (Tabs.FirstOrDefault(tab => tab.Url == DownloadsPageUrl) is { } existing) Select(existing);
-        else NewTab(DownloadsPageUrl);
+        if (Tabs.FirstOrDefault(tab => tab.Url == DownloadsPageUrl) is { } existing)
+        {
+            DismissSettings();
+            Select(existing);
+        }
+        else
+        {
+            OpenInternalPage("downloads");
+        }
     }
 }

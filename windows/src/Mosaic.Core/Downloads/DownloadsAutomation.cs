@@ -41,7 +41,7 @@ public static class DownloadsAutomation
     private static readonly HashSet<string> ItemCommands =
     [
         "downloadPause", "downloadResume", "downloadCancel", "downloadRetry", "downloadRemove", "downloadOpen",
-        "downloadReveal", "downloadKeep", "downloadTrash", "downloadWithFDM",
+        "downloadReveal", "downloadKeep", "downloadTrash", "downloadWithFDM", "downloadReview",
     ];
 
     private static Task<AutomationReply?> HandleAsync(BrowserModel model, string command, string value, string? output)
@@ -59,7 +59,22 @@ public static class DownloadsAutomation
         switch (command)
         {
             case "downloadsFolder":
-                downloads.Settings.FolderPath = Environment.ExpandEnvironmentVariables(value);
+                // A folder that does not exist yet is created; one that cannot be is refused.
+                string folder;
+                if (value.Length == 0 || value.IndexOfAny(Path.GetInvalidPathChars()) >= 0)
+                {
+                    return AutomationRegistry.Error($"The download folder \"{value}\" cannot be used: it is not a valid path.");
+                }
+                try
+                {
+                    folder = Path.GetFullPath(Environment.ExpandEnvironmentVariables(value));
+                    Directory.CreateDirectory(folder);
+                }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+                {
+                    return AutomationRegistry.Error($"The download folder \"{value}\" cannot be used: {error.Message}");
+                }
+                downloads.Settings.FolderPath = folder;
                 return AutomationRegistry.Ok();
             case "downloadsSetting":
                 return ApplySetting(downloads.Settings, value)
@@ -110,6 +125,9 @@ public static class DownloadsAutomation
             case "downloadKeep": downloads.Keep(id); break;
             case "downloadTrash": downloads.Trash(id); break;
             case "downloadWithFDM": downloads.SendToFdm(id); break;
+            case "downloadReview":
+                if (!downloads.ReviewVerdict(id)) return AutomationRegistry.Error("That download is not waiting for a verdict.");
+                break;
         }
         return AutomationRegistry.Ok();
     }
@@ -172,10 +190,14 @@ public static class DownloadsAutomation
                 ["zoneId"] = MarkOfTheWeb.ZoneOf(mark) ?? -1,
                 ["error"] = record.ErrorMessage ?? "",
                 ["canResume"] = record.CanResume,
+                ["awaitingVerdict"] = record.AwaitingVerdict,
                 ["warning"] = record.NeedsSafetyConfirmation ? record.Assessment.Summary ?? "" : "",
                 ["risk"] = record.Assessment.Risk?.ToString() ?? "",
                 ["acknowledged"] = record.WarningAcknowledged,
                 ["chromiumID"] = downloads.ChromiumLink(record.Id) is null ? -1 : 1,
+                ["chromiumState"] = downloads.ChromiumLink(record.Id) is { } link
+                    ? $"{link.State} {link.ReceivedBytes}/{link.TotalBytes} {link.InterruptReason}".Trim()
+                    : "",
                 ["geckoID"] = downloads.GeckoId(record.Id) ?? -1,
             });
         }
@@ -212,6 +234,7 @@ public static class DownloadsAutomation
             ["lastOpenRequest"] = downloads.LastOpenRequest ?? "",
             ["lastAutoOpen"] = downloads.LastAutoOpen ?? "",
             ["lastMarkOfTheWeb"] = downloads.LastMarkOfTheWeb ?? "",
+            ["downloadingTabs"] = downloads.DownloadingTabs.Count,
             ["searchText"] = downloads.SearchText,
             ["filteredCount"] = downloads.FilteredItems.Count,
             ["items"] = items,

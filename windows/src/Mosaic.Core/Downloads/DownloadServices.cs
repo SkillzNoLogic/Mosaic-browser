@@ -66,7 +66,15 @@ public sealed class RecordingDownloadShell : IDownloadShell
 }
 
 /// <summary>A Chromium (WebView2) download as the manager sees it; the app wraps <c>CoreWebView2DownloadOperation</c>.</summary>
-public enum ChromiumDownloadState { InProgress, Paused, Interrupted, Completed, Cancelled }
+public enum ChromiumDownloadState
+{
+    InProgress, Paused, Interrupted, Completed, Cancelled,
+    /// <summary>
+    /// The file has arrived but Windows SmartScreen flagged it, and WebView2 holds it until
+    /// someone decides (in its own download panel, see <see cref="IChromiumDownload.Review"/>).
+    /// </summary>
+    AwaitingVerdict,
+}
 
 /// <summary>One live Chromium download. Members are used on the UI thread.</summary>
 public interface IChromiumDownload
@@ -94,6 +102,12 @@ public interface IChromiumDownload
     void Pause();
     void Resume();
     void Cancel();
+
+    /// <summary>
+    /// Shows the engine's own verdict for a file it holds back (SmartScreen's Keep / Delete
+    /// panel), so the user can decide. False when there is nothing to review.
+    /// </summary>
+    bool Review() => false;
 }
 
 /// <summary>Chromium-wide download services the app provides.</summary>
